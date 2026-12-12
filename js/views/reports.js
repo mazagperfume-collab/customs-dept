@@ -20,12 +20,7 @@ const REPORTS = [
   { id: 'shipments', label: 'تقرير سجل الشحنات' },
   { id: 'inbounds', label: 'تقرير الوارد والضمانات والمهل' },
   { id: 'settlement', label: 'تقرير التسوية (FIFO)' },
-  { id: 'boms', label: 'تقرير معادلات التصنيع والهالك' },
-  { id: 'cert_register', label: 'سجل الشهادات الجمركية الإجمالي' },
-  { id: 'status_position', label: 'موقف التجهيز والتقديم والتحصيل' },
-  { id: 'year_compare', label: 'مقارنة سنوية بين السنوات المالية' },
-  { id: 'reconciliation', label: 'كشف المطابقة والرقابة المالية' },
-  { id: 'subsidy', label: 'تقرير سجل الشهادات ودعم الصادرات' }
+  { id: 'boms', label: 'تقرير معادلات التصنيع والهالك' }
 ];
 
 const state = { type: 'master', year: '' };
