@@ -604,7 +604,7 @@ export function importModal({ title, help, mapRow, onImport, template = null }) 
       const objects = await readSheetObjects(file);
       records = objects.map(mapRow).filter(Boolean);
       if (!records.length) {
-        preview.innerHTML = `<span style="color:#a9202d">لم أتعرف على أي صف صالح. تأكد أن الصف الأول يحتوي عناوين الأعمدة.</span>`;
+        preview.innerHTML = `<div style="color:#a9202d;white-space:pre-line">لم أتعرف على أي صف صالح. تأكد أن الصف الأول يحتوي عناوين الأعمدة.</div>`;
         runBtn.disabled = true;
         return;
       }
@@ -613,7 +613,7 @@ export function importModal({ title, help, mapRow, onImport, template = null }) 
         <div class="muted" style="margin-top:6px">الأعمدة: ${esc(headers)}</div>`;
       runBtn.disabled = false;
     } catch (err) {
-      preview.innerHTML = `<span style="color:#a9202d">${esc(err.message || 'تعذر قراءة الملف')}</span>`;
+      preview.innerHTML = `<div style="color:#a9202d;white-space:pre-line">${esc(err.message || 'تعذر قراءة الملف')}</div>`;
       runBtn.disabled = true;
     }
   });
@@ -625,7 +625,7 @@ export function importModal({ title, help, mapRow, onImport, template = null }) 
       await onImport(records);
       modal.close();
     } catch (err) {
-      preview.innerHTML = `<span style="color:#a9202d">${esc(err.message || 'تعذر الاستيراد')}</span>`;
+      preview.innerHTML = `<div style="color:#a9202d;white-space:pre-line">${esc(err.message || 'تعذر الاستيراد')}</div>`;
       runBtn.disabled = false;
     }
   });

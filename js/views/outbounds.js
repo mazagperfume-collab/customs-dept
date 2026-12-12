@@ -7,10 +7,46 @@ import {
 } from '../calc.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, openModal, confirmAction, toast,
-  exportXLSX, searchMatch, debounce, bindBulk
+  exportXLSX, searchMatch, debounce, bindBulk, importModal, downloadTemplate
 } from '../ui.js';
+import { toISODate } from '../store.js';
 
 const state = { q: '', year: '' };
+
+/**
+ * أعمدة قالب استيراد شهادات الصادر — سطر لكل صنف، وأعمدة الشهادة تتكرر في كل سطر.
+ * العمودان الأخيران من صفحته القديمة وللعلم فقط: الاستهلاك يُحسب من معادلة التصنيع.
+ */
+export const OUTBOUND_COLUMNS = [
+  'رقم الصادر', 'السنة', 'تاريخ التصدير', 'العميل',
+  'نوع المنتج', 'كود المنتج', 'اسم الصنف', 'الكمية المصدرة بالطن',
+  'نسبة استخدام الخامة (%)', 'الكمية المستخدمة من الخامة (طن)'
+];
+
+/** قالب الاستيراد: صف مثال واحد من أصنافه ومواده المسجلة، مكتوب عليه أنه يُمسح. */
+export function outboundTemplate(ctx) {
+  const bom = (ctx.data.boms || [])[0];
+  const today = todayISO();
+  const dmy = today.split('-').reverse().join('/');
+  const qty = 10;
+  const pct = bom && parseNum(bom.consumptionPct) > 0 ? parseNum(bom.consumptionPct) : 80;
+  return {
+    filename: 'قالب_شهادات_الصادر_متعدد_الأصناف.xlsx',
+    columns: OUTBOUND_COLUMNS,
+    sample: {
+      'رقم الصادر': 'مثال-0000',
+      'السنة': Number(today.slice(0, 4)),
+      'تاريخ التصدير': dmy,
+      'العميل': 'عميل مثال — امسح هذا الصف',
+      'نوع المنتج': bom ? (bom.productType || '') : 'نوع تجريبي',
+      'كود المنتج': bom ? bom.prodCode : 'PROD-TEST',
+      'اسم الصنف': bom ? (bom.prodName || '') : 'صنف تجريبي',
+      'الكمية المصدرة بالطن': qty,
+      'نسبة استخدام الخامة (%)': bom ? `${bom.materialName}: ${pct}%` : 'خامة تجريبية: 80%',
+      'الكمية المستخدمة من الخامة (طن)': Math.round(qty * pct) / 100
+    }
+  };
+}
 
 function productOptions(boms) {
   const seen = new Map();
@@ -199,18 +235,140 @@ function filtered(data) {
   }).sort((a, b) => String(a.exportDate || '').localeCompare(String(b.exportDate || '')));
 }
 
+/**
+ * استيراد شهادات صادر من Excel: كل صف صنف، والصفوف التي تحمل نفس رقم الصادر والسنة
+ * تُجمَّع في شهادة واحدة، ثم تُسوَّى FIFO كما لو أُدخلت من النموذج.
+ * أي عجز في الرصيد يوقف الاستيراد كله برسالة تحدد الصف والصنف والخامة.
+ */
+export function openOutboundImport(ctx) {
+  const data = ctx.data;
+  const pick = (o, keys) => {
+    for (const k of keys) {
+      const hit = Object.keys(o).find((h) => h.replace(/\s+/g, ' ').trim() === k);
+      if (hit && String(o[hit]).trim() !== '') return String(o[hit]).trim();
+    }
+    return '';
+  };
+
+  importModal({
+    title: 'استيراد شهادات صادر من Excel',
+    template: outboundTemplate(ctx),
+    help: 'كل صف = صنف واحد. رقم الصادر والسنة وتاريخ التصدير والعميل تتكرر في كل صف، وكل الصفوف بنفس رقم الصادر تُجمَّع في شهادة واحدة ثم تُسوَّى FIFO. عمودا نسبة استخدام الخامة والكمية المستخدمة للعلم فقط؛ الاستهلاك يُحسب من معادلة التصنيع المسجلة.',
+    mapRow: (o, i) => {
+      const certNo = pick(o, ['رقم الصادر', 'رقم الشهادة', 'certNo']);
+      const prodCode = pick(o, ['كود المنتج', 'prodCode']);
+      if (!certNo && !prodCode) return null;
+      return {
+        row: i + 2,
+        certNo,
+        year: pick(o, ['السنة', 'year']),
+        exportDate: pick(o, ['تاريخ التصدير', 'exportDate']),
+        customer: pick(o, ['العميل', 'اسم العميل', 'customer']),
+        productType: pick(o, ['نوع المنتج', 'productType']),
+        prodCode,
+        prodName: pick(o, ['اسم الصنف', 'اسم المنتج', 'prodName']),
+        qty: parseNum(pick(o, ['الكمية المصدرة بالطن', 'الكمية (طن)', 'qty']))
+      };
+    },
+    onImport: async (records) => {
+      if (!(data.boms || []).length) {
+        throw new Error('لازم تسجل معادلة تصنيع (BOM) الأول قبل استيراد شهادات صادر.');
+      }
+      const errors = [];
+      const groups = new Map();
+
+      records.forEach((r) => {
+        if (!r.certNo) { errors.push(`الصف ${r.row}: رقم الصادر مطلوب.`); return; }
+        if (r.certNo.indexOf('مثال') !== -1) { errors.push(`الصف ${r.row}: صف المثال في القالب — امسحه قبل الاستيراد.`); return; }
+        if (!r.prodCode) { errors.push(`الصف ${r.row}: كود المنتج مطلوب.`); return; }
+        if (!(r.qty > 0)) { errors.push(`الصف ${r.row}: كمية الصنف ${r.prodCode} لازم تكون أكبر من صفر.`); return; }
+        if (!r.customer) { errors.push(`الصف ${r.row}: العميل مطلوب.`); return; }
+        const iso = toISODate(r.exportDate);
+        if (!iso) { errors.push(`الصف ${r.row}: تاريخ التصدير غير مفهوم (${r.exportDate || 'فاضي'}) — اكتبه 15/10/2026 أو 2026-10-15.`); return; }
+        const bom = (data.boms || []).find((b) => b.prodCode === r.prodCode
+          && (!r.productType || String(b.productType || '').trim().toLowerCase() === r.productType.trim().toLowerCase()));
+        if (!bom) {
+          errors.push(`الصف ${r.row}: الصنف ${r.prodCode}${r.productType ? ' — ' + r.productType : ''} ليس له معادلة تصنيع مسجلة.`);
+          return;
+        }
+        const year = r.year || iso.slice(0, 4);
+        const key = `${r.certNo}||${year}`;
+        if (!groups.has(key)) {
+          groups.set(key, { certNo: r.certNo, year, exportDate: iso, customer: r.customer, items: [], rows: [] });
+        }
+        const g = groups.get(key);
+        if (g.exportDate !== iso) errors.push(`الصف ${r.row}: تاريخ التصدير مختلف عن باقي صفوف الشهادة ${g.certNo}.`);
+        if (g.customer !== r.customer) errors.push(`الصف ${r.row}: العميل مختلف عن باقي صفوف الشهادة ${g.certNo}.`);
+        g.items.push({ prodCode: r.prodCode, productType: r.productType || '', prodName: bom.prodName || r.prodName || '', qty: r.qty });
+        g.rows.push(r.row);
+      });
+
+      groups.forEach((g) => {
+        if ((data.outbounds || []).some((o) => String(o.certNo).trim() === g.certNo)) {
+          errors.push(`الشهادة ${g.certNo} مسجلة مسبقًا في البرنامج.`);
+        }
+      });
+      if (errors.length) throw new Error(errors.join('\n'));
+
+      // تسوية تجريبية بالترتيب الزمني قبل أي حفظ — لو فيه عجز ما يتغير شيء
+      const list = [...groups.values()].sort((a, b) => String(a.exportDate).localeCompare(String(b.exportDate)));
+      const work = { ...data, outbounds: [...(data.outbounds || [])] };
+      const shortages = [];
+      list.forEach((g, idx) => {
+        const rem = buildRemainingMap(work);
+        const sim = computeItemsFIFO(g.items, { boms: data.boms, inbounds: data.inbounds, rem });
+        if (!sim.valid) {
+          sim.itemSummaries.filter((s) => !s.valid).forEach((s) => {
+            const mats = s.materials.filter((m) => m.shortage > 0.0001);
+            const detail = mats.length
+              ? mats.map((m) => `الخامة ${m.materialName}: عجز ${fmtQty(m.shortage)} طن`).join('، ')
+              : (s.error || 'الرصيد غير كافٍ');
+            shortages.push(`الشهادة ${g.certNo} (الصفوف ${g.rows.join('، ')}): الصنف ${s.prodName || s.prodCode} — ${detail}.`);
+          });
+          return;
+        }
+        work.outbounds.push({ id: `tmp_${idx}`, certNo: g.certNo, year: g.year, exportDate: g.exportDate, items: g.items, allocations: sim.allocations });
+      });
+      if (shortages.length) {
+        throw new Error(`لم يتم استيراد أي صف — التسوية لا تكتمل:\n${shortages.join('\n')}`);
+      }
+
+      await ctx.store.insertMany('outbounds', list.map((g) => ({
+        certNo: g.certNo,
+        year: g.year,
+        exportDate: g.exportDate,
+        customer: g.customer,
+        items: g.items,
+        allocations: []
+      })));
+      const recalculated = recalcFIFO(ctx.store.state);
+      await ctx.store.replaceCollection('outbounds', recalculated.outbounds);
+      const lines = list.reduce((n, g) => n + g.items.length, 0);
+      toast(`تم استيراد ${list.length} شهادة صادر (${lines} بند) وتسويتها بنظام FIFO`, 'ok');
+      ctx.refresh();
+    }
+  });
+}
+
 export default {
   title: 'شهادات الصادر',
   subtitle: 'التسوية الآلية FIFO مقابل شهادات الوارد',
 
   actions(params, data) {
     if (params[0]) return `<a class="btn btn-ghost btn-sm" href="#/outbounds">← القائمة</a>`;
-    return `<button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
+    return `<button class="btn btn-ghost btn-sm" data-action="template">${icon('download', 16)} قالب Excel</button>
+      <button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>
+      <button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
       <button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} شهادة صادر</button>`;
   },
 
   onAction(action, btn, ctx) {
     if (action === 'add') openOutboundForm(ctx);
+    if (action === 'template') {
+      const tpl = outboundTemplate(ctx);
+      downloadTemplate(tpl.filename, tpl.columns, tpl.sample);
+    }
+    if (action === 'import') openOutboundImport(ctx);
     if (action === 'export') {
       const rows = [['رقم الصادر', 'السنة', 'تاريخ التصدير', 'العميل', 'الصنف', 'الكمية المصدرة (طن)', 'شهادة الوارد', 'الكمية المخصومة', 'المسترد']];
       (ctx.data.outbounds || []).forEach((o) => {
