@@ -445,3 +445,20 @@ table.data td .small { line-height: 1.4; }
   .appbar-title h1 { font-size: 16px; }
   .kpi-card .kpi-num { font-size: 19px; }
 }
+
+/* ---------- جداول الطباعة: تمنع القطع الأفقي ---------- */
+.print-doc table.data { table-layout: auto; width: 100%; }
+.print-doc table.data th,
+.print-doc table.data td {
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  font-size: 9px;
+  padding: 3px 4px;
+  vertical-align: top;
+}
+.print-doc table.data td.num,
+.print-doc table.data th.num { white-space: nowrap; word-break: keep-all; }
+.print-doc table.data thead th { font-size: 8.5px; }
+.print-doc table.data tbody tr { page-break-inside: avoid; }
+.print-doc { font-size: 10.5px; }

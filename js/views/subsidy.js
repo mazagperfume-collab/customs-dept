@@ -10,7 +10,8 @@ import {
   SUBSIDY_STATUS, SHIPPING_TYPES, COLLECTION_METHODS, SUBSIDY_CURRENCIES, CUSTOMS_OFFICES, PORTS
 } from '../schema.js';
 import {
-  icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce, importModal
+  icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce, importModal,
+  openModal, fieldsHTML, readForm
 } from '../ui.js';
 
 const state = { tab: 'certs', q: '' };
@@ -36,84 +37,288 @@ function addOneYear(dateStr) {
   return `${parts[0] + 1}-${String(parts[1]).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`;
 }
 
+function blankItemLine() {
+  return { code: '', netTon: 0, totalForeign: 0, localPercent: 0, supportPercent: 0 };
+}
+
+/** نموذج الشهادة الجمركية — بيانات الشهادة + جدول أصناف متعدد الأسطر. */
 function openCertForm(ctx, values = {}) {
   const data = ctx.data;
   const clients = (data.subsidyClients || []).map((c) => c.name).filter(Boolean);
-  return formModal({
+  const items = (values.items && values.items.length ? values.items : [blankItemLine()])
+    .map((i) => ({
+      code: i.code || '',
+      netTon: Number(i.netTon) || 0,
+      totalForeign: Number(i.totalForeign) || 0,
+      localPercent: Number(i.localPercent) || 0,
+      supportPercent: Number(i.supportPercent) || 0
+    }));
+
+  const fields = [
+    { name: 'fileNo', label: 'رقم التسلسل' },
+    { name: 'certYear', label: 'سنة الشهادة', type: 'number' },
+    { name: 'certNo', label: 'رقم الشهادة الجمركية', required: true },
+    { name: 'certDate', label: 'تاريخ الشهادة', type: 'date' },
+    { name: 'deadlineDate', label: 'نهاية المهلة القانونية', type: 'date', help: 'اتركه فارغًا ليُحسب سنة من تاريخ الشهادة' },
+    { name: 'clientName', label: 'اسم العميل', required: true, placeholder: clients[0] || 'اسم العميل' },
+    { name: 'destCountry', label: 'بلد التصدير' },
+    { name: 'invNo', label: 'رقم الفاتورة' },
+    { name: 'invDate', label: 'تاريخ الفاتورة', type: 'date' },
+    { name: 'orderNo', label: 'رقم الطلبية' },
+    { name: 'currency', label: 'نوع العملة', type: 'select', options: SUBSIDY_CURRENCIES },
+    { name: 'exchangeRate', label: 'سعر الصرف للعملة', type: 'number', step: '0.0001' },
+    { name: 'shippingType', label: 'نظام الشحن', type: 'select', options: SHIPPING_TYPES },
+    { name: 'customOffice', label: 'الجمرك', type: 'select', options: CUSTOMS_OFFICES, allowBlank: true, blankLabel: 'اختر الجمرك' },
+    { name: 'shippingPort', label: 'ميناء الشحن', type: 'select', options: PORTS, allowBlank: true, blankLabel: 'اختر الميناء' },
+    { name: 'blNo', label: 'رقم بوليصة الشحن' },
+    { name: 'blDate', label: 'تاريخ بوليصة الشحن', type: 'date' },
+    { name: 'shippingLine', label: 'الخط الملاحي' },
+    { name: 'blNetTon', label: 'كمية بوليصة الشحن الإجمالية (طن)', type: 'number', step: '0.001' },
+    { name: 'inwardNo', label: 'رقم الملف الوارد' },
+    { name: 'inwardDate', label: 'تاريخ الوارد', type: 'date' },
+    { name: 'councilFormNo', label: 'رقم استمارة المجلس التصديري' },
+    { name: 'status', label: 'حالة الملف', type: 'select', options: SUBSIDY_STATUS },
+    { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
+  ];
+
+  const modal = openModal({
     title: values.id ? `تعديل الشهادة ${values.certNo || ''}` : 'تسجيل شهادة جمركية جديدة',
-    fields: [
-      { name: 'fileNo', label: 'رقم التسلسل' },
-      { name: 'certYear', label: 'سنة الشهادة', type: 'number' },
-      { name: 'certNo', label: 'رقم الشهادة الجمركية', required: true },
-      { name: 'certDate', label: 'تاريخ الشهادة', type: 'date' },
-      { name: 'deadlineDate', label: 'نهاية المهلة القانونية', type: 'date', help: 'اتركه فارغًا ليُحسب سنة من تاريخ الشهادة' },
-      { name: 'clientName', label: 'اسم العميل', required: true, placeholder: clients[0] || 'اسم العميل' },
-      { name: 'destCountry', label: 'بلد التصدير' },
-      { name: 'invNo', label: 'رقم الفاتورة' },
-      { name: 'invDate', label: 'تاريخ الفاتورة', type: 'date' },
-      { name: 'orderNo', label: 'رقم الطلبية' },
-      { name: 'totInvForeign', label: 'قيمة الشهادة بالعملة', type: 'number', step: '0.01' },
-      { name: 'totNetTon', label: 'كمية الشهادة (طن)', type: 'number', step: '0.001' },
-      { name: 'invQtyForeign', label: 'كمية الفاتورة (بالطن)', type: 'number', step: '0.001' },
-      { name: 'invValForeign', label: 'قيمة الفاتورة بالعملة', type: 'number', step: '0.01' },
-      { name: 'currency', label: 'نوع العملة', type: 'select', options: SUBSIDY_CURRENCIES },
-      { name: 'exchangeRate', label: 'سعر الصرف للعملة', type: 'number', step: '0.0001' },
-      { name: 'shippingType', label: 'نظام الشحن', type: 'select', options: SHIPPING_TYPES },
-      { name: 'customOffice', label: 'الجمرك', type: 'select', options: CUSTOMS_OFFICES, allowBlank: true, blankLabel: 'اختر الجمرك' },
-      { name: 'shippingPort', label: 'ميناء الشحن', type: 'select', options: PORTS, allowBlank: true, blankLabel: 'اختر الميناء' },
-      { name: 'blNo', label: 'رقم بوليصة الشحن' },
-      { name: 'blDate', label: 'تاريخ بوليصة الشحن', type: 'date' },
-      { name: 'shippingLine', label: 'الخط الملاحي' },
-      { name: 'blNetTon', label: 'كمية بوليصة الشحن الإجمالية (طن)', type: 'number', step: '0.001' },
-      { name: 'inwardNo', label: 'رقم الملف الوارد' },
-      { name: 'inwardDate', label: 'تاريخ الوارد', type: 'date' },
-      { name: 'councilFormNo', label: 'رقم استمارة المجلس التصديري' },
-      { name: 'itemCode', label: 'كود الصنف (لحساب الدعم)', placeholder: 'من دليل الأصناف' },
-      { name: 'localPercent', label: 'نسبة المكون المحلي %', type: 'number', step: '0.01' },
-      { name: 'supportPercent', label: 'نسبة دعم مجلس الوزراء %', type: 'number', step: '0.01' },
-      { name: 'status', label: 'حالة الملف', type: 'select', options: SUBSIDY_STATUS },
-      { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
-    ],
-    values: { currency: 'USD', shippingType: SHIPPING_TYPES[0], status: SUBSIDY_STATUS[0], ...values },
-    submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشهادة',
-    onSubmit: async (vals, helpers) => {
-      const dup = (data.subsidyCerts || []).find((c) => c.id !== values.id && String(c.certNo).trim() === String(vals.certNo).trim());
-      if (dup) {
-        helpers.error(`رقم الشهادة (${vals.certNo}) مسجل مسبقًا.`);
-        return true;
-      }
-      const year = vals.certYear || (vals.certDate ? String(vals.certDate).slice(0, 4) : '');
-      const directory = itemFor(data, vals.itemCode, year);
-      const localPercent = vals.localPercent || (directory ? directory.localPercent : 0);
-      const supportPercent = vals.supportPercent || (directory ? directory.supportPercent : 0);
-      const exchangeRate = parseNum(vals.exchangeRate);
-      const totEGP = parseNum(vals.totInvForeign) * exchangeRate;
-      const deadlineDate = vals.deadlineDate || (vals.certDate ? addOneYear(vals.certDate) : '');
-      const payload = {
-        ...vals,
-        certYear: year,
-        deadlineDate,
-        exchangeRate,
-        totInvEGP: Math.round(totEGP * 100) / 100,
-        diffTon: Math.round((parseNum(vals.blNetTon) - parseNum(vals.totNetTon)) * 1000) / 1000,
-        localPercent,
-        supportPercent,
-        items: [{
-          code: vals.itemCode || '',
-          netTon: parseNum(vals.totNetTon),
-          totalForeign: parseNum(vals.totInvForeign),
-          localPercent,
-          supportPercent,
-          totalEGP: Math.round(totEGP * 100) / 100,
-          supportAmount: supportAmount(totEGP, supportPercent)
-        }]
-      };
-      if (values.id) await ctx.store.update('subsidyCerts', values.id, payload);
-      else await ctx.store.insert('subsidyCerts', payload);
-      toast('تم حفظ الشهادة', 'ok');
-      ctx.refresh();
-      return false;
-    }
+    wide: true,
+    body: `
+      <div id="form-error" class="notice warn" style="display:none;margin-bottom:12px"></div>
+      ${fieldsHTML(fields, {
+        currency: 'USD', shippingType: SHIPPING_TYPES[0], status: SUBSIDY_STATUS[0],
+        certYear: new Date().getFullYear(), ...values
+      })}
+      <div class="section-title" style="margin-top:18px">أصناف الشهادة</div>
+      <div class="small muted" style="margin-bottom:8px">أضف كل صنف في سطر: الكود، الكمية بالطن، قيمته بالعملة، ونسب المكون المحلي والدعم. النسب تُملأ تلقائيًا من دليل الأصناف لنفس السنة عند اختيار الكود.</div>
+      <div id="cert-items"></div>
+      <button class="btn btn-ghost btn-sm" type="button" id="cert-add-item">${icon('plus', 16)} إضافة صنف</button>
+      <div id="cert-totals" class="row" style="margin-top:12px"></div>`,
+    footer: `<button class="btn btn-primary" data-save>${values.id ? 'حفظ التعديل' : 'حفظ الشهادة'}</button>
+             <button class="btn btn-ghost" data-close>إلغاء</button>`
+  });
+
+  const itemsHost = modal.root.querySelector('#cert-items');
+  const errorBox = modal.root.querySelector('#form-error');
+  const showError = (msg) => {
+    errorBox.style.display = 'flex';
+    errorBox.innerHTML = `${icon('alert')}<div>${esc(msg)}</div>`;
+    errorBox.scrollIntoView({ block: 'nearest' });
+  };
+  const rate = () => parseNum(document.getElementById('f_exchangeRate').value);
+  const year = () => String(document.getElementById('f_certYear').value || '');
+
+  const itemOptions = () => {
+    const y = year();
+    return (data.subsidyItems || []).filter((i) => !y || String(i.year) === y);
+  };
+
+  const rowHTML = (item, index) => `
+    <div class="row" data-item="${index}" style="align-items:flex-end;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+      <div class="field" style="flex:2;min-width:170px">
+        <label>كود الصنف</label>
+        <input data-f="code" list="cert-item-codes" value="${esc(item.code)}" placeholder="كود الصنف">
+      </div>
+      <div class="field" style="flex:1;min-width:90px">
+        <label>الكمية (طن)</label>
+        <input data-f="netTon" type="number" step="0.001" value="${item.netTon || ''}">
+      </div>
+      <div class="field" style="flex:1;min-width:110px">
+        <label>القيمة بالعملة</label>
+        <input data-f="totalForeign" type="number" step="0.01" value="${item.totalForeign || ''}">
+      </div>
+      <div class="field" style="flex:1;min-width:90px">
+        <label>مكون محلي %</label>
+        <input data-f="localPercent" type="number" step="0.01" value="${item.localPercent || ''}">
+      </div>
+      <div class="field" style="flex:1;min-width:90px">
+        <label>دعم %</label>
+        <input data-f="supportPercent" type="number" step="0.01" value="${item.supportPercent || ''}">
+      </div>
+      <div class="field" style="flex:1;min-width:110px">
+        <label>القيمة (ج.م)</label>
+        <input data-out="egp" disabled value="${fmtNum(item.totalForeign * rate())}">
+      </div>
+      <div class="field" style="flex:1;min-width:110px">
+        <label>الدعم (ج.م)</label>
+        <input data-out="support" disabled value="${fmtNum(supportAmount(item.totalForeign * rate(), item.supportPercent))}">
+      </div>
+      <button class="icon-btn danger" data-remove="${index}" type="button" aria-label="حذف الصنف">${icon('trash', 16)}</button>
+    </div>`;
+
+  const paint = () => {
+    itemsHost.innerHTML = `
+      <datalist id="cert-item-codes">
+        ${itemOptions().map((i) => `<option value="${esc(i.code)}">${esc(i.name || '')}</option>`).join('')}
+      </datalist>
+      ${items.map(rowHTML).join('')}`;
+    itemsHost.querySelectorAll('[data-item]').forEach((rowEl) => {
+      const idx = Number(rowEl.dataset.item);
+      rowEl.querySelectorAll('input[data-f]').forEach((input) => {
+        input.addEventListener('input', () => {
+          const key = input.dataset.f;
+          items[idx][key] = key === 'code' ? input.value : parseNum(input.value);
+          if (key === 'code') {
+            const found = itemOptions().find((i) => String(i.code) === String(input.value).trim());
+            if (found) {
+              items[idx].localPercent = Number(found.localPercent) || 0;
+              items[idx].supportPercent = Number(found.supportPercent) || 0;
+              const localInput = rowEl.querySelector('[data-f="localPercent"]');
+              const supInput = rowEl.querySelector('[data-f="supportPercent"]');
+              if (localInput) localInput.value = items[idx].localPercent || '';
+              if (supInput) supInput.value = items[idx].supportPercent || '';
+            }
+          }
+          updateRowOutputs(rowEl, items[idx]);
+          updateTotals();
+        });
+      });
+    });
+    itemsHost.querySelectorAll('[data-remove]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.remove);
+        items.splice(idx, 1);
+        if (!items.length) items.push(blankItemLine());
+        paint();
+      });
+    });
+    updateTotals();
+  };
+
+  const updateRowOutputs = (rowEl, item) => {
+    const egp = item.totalForeign * rate();
+    const egpInput = rowEl.querySelector('[data-out="egp"]');
+    const supInput = rowEl.querySelector('[data-out="support"]');
+    if (egpInput) egpInput.value = fmtNum(egp);
+    if (supInput) supInput.value = fmtNum(supportAmount(egp, item.supportPercent));
+  };
+
+  const updateTotals = () => {
+    const foreign = items.reduce((a, i) => a + i.totalForeign, 0);
+    const egp = foreign * rate();
+    const support = items.reduce((a, i) => a + supportAmount(i.totalForeign * rate(), i.supportPercent), 0);
+    const tons = items.reduce((a, i) => a + i.netTon, 0);
+    const host = modal.root.querySelector('#cert-totals');
+    host.innerHTML = `
+      ${pill(`إجمالي القيمة بالعملة: ${fmtNum(foreign)}`, 'primary')}
+      ${pill(`الإجمالي بالمصري: ${fmtEGP(egp)}`, 'primary')}
+      ${pill(`إجمالي الدعم: ${fmtEGP(support)}`, 'ok')}
+      ${pill(`إجمالي الكمية: ${fmtQty(tons)} طن`, 'muted')}`;
+  };
+
+  paint();
+
+  modal.root.querySelector('#cert-add-item').addEventListener('click', () => {
+    items.push(blankItemLine());
+    paint();
+  });
+  ['f_exchangeRate', 'f_certYear'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', () => { paint(); });
+  });
+
+  modal.root.querySelector('[data-save]').addEventListener('click', async () => {
+    const vals = readForm(fields);
+    if (!vals.certNo) return showError('رقم الشهادة الجمركية مطلوب.');
+    if (!vals.clientName) return showError('اسم العميل مطلوب.');
+    const dup = (data.subsidyCerts || []).find((c) => c.id !== values.id && String(c.certNo).trim() === String(vals.certNo).trim());
+    if (dup) return showError(`رقم الشهادة (${vals.certNo}) مسجل مسبقًا.`);
+
+    const cleanItems = items
+      .filter((i) => i.code || i.netTon || i.totalForeign)
+      .map((i) => ({
+        code: i.code,
+        netTon: i.netTon,
+        totalForeign: i.totalForeign,
+        localPercent: i.localPercent,
+        supportPercent: i.supportPercent,
+        totalEGP: Math.round(i.totalForeign * rate() * 100) / 100,
+        supportAmount: supportAmount(i.totalForeign * rate(), i.supportPercent)
+      }));
+    if (!cleanItems.length) return showError('أضف صنفًا واحدًا على الأقل للشهادة.');
+
+    const totForeign = cleanItems.reduce((a, i) => a + i.totalForeign, 0);
+    const totEGP = Math.round(totForeign * rate() * 100) / 100;
+    const totTons = cleanItems.reduce((a, i) => a + i.netTon, 0);
+    const certYear = vals.certYear || (vals.certDate ? String(vals.certDate).slice(0, 4) : '');
+    const deadlineDate = vals.deadlineDate || (vals.certDate ? addOneYear(vals.certDate) : '');
+
+    const payload = {
+      ...vals,
+      certYear,
+      deadlineDate,
+      totInvForeign: totForeign,
+      totInvEGP: totEGP,
+      totNetTon: totTons || parseNum(vals.totNetTon),
+      exchangeRate: rate(),
+      diffTon: Math.round((parseNum(vals.blNetTon) - (totTons || parseNum(vals.totNetTon))) * 1000) / 1000,
+      localPercent: cleanItems[0].localPercent,
+      supportPercent: cleanItems[0].supportPercent,
+      itemCode: cleanItems[0].code,
+      items: cleanItems
+    };
+    if (values.id) await ctx.store.update('subsidyCerts', values.id, payload);
+    else await ctx.store.insert('subsidyCerts', payload);
+    modal.close();
+    toast('تم حفظ الشهادة', 'ok');
+    ctx.refresh();
+  });
+
+  return modal;
+}
+
+/** عرض تفاصيل شهادة جمركية: الأصناف والتحصيلات. */
+function openCertView(ctx, cert) {
+  const data = ctx.data;
+  const items = cert.items || [];
+  const cols = (data.collections || []).filter((c) => String(c.certNo) === String(cert.certNo));
+  const support = certSupportTotal(cert);
+  const collected = collectedNetForCert(data.collections, cert.certNo);
+  openModal({
+    title: `الشهادة الجمركية ${cert.certNo}`,
+    wide: true,
+    body: `
+      <div class="row" style="margin-bottom:12px">
+        ${pill(`العميل: ${cert.clientName || '—'}`, 'primary')}
+        ${pill(`التاريخ: ${fmtDate(cert.certDate)}`, 'muted')}
+        ${pill(`نهاية المهلة: ${fmtDate(cert.deadlineDate)}`, daysKind(daysUntil(cert.deadlineDate), 30))}
+        ${pill(cert.status || '—', STATUS_KIND[cert.status] || 'muted')}
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        ${pill(`القيمة: ${fmtEGP(cert.totInvEGP)}`, 'primary')}
+        ${pill(`الكمية: ${fmtQty(cert.totNetTon)} طن`, 'muted')}
+        ${pill(`الدعم المستحق: ${fmtEGP(support)}`, 'ok')}
+        ${pill(`المحصل: ${fmtEGP(collected)}`, 'info')}
+        ${pill(`المتبقي: ${fmtEGP(Math.max(0, support - collected))}`, 'warn')}
+      </div>
+      <div class="section-title">أصناف الشهادة</div>
+      ${dataTable({
+        columns: [
+          { label: 'كود الصنف', render: (r) => esc(r.code || '—') },
+          { label: 'الكمية (طن)', align: 'end', render: (r) => fmtQty(r.netTon) },
+          { label: 'القيمة بالعملة', align: 'end', render: (r) => fmtNum(r.totalForeign) },
+          { label: 'القيمة (ج.م)', align: 'end', render: (r) => fmtNum(r.totalEGP) },
+          { label: 'مكون محلي %', align: 'end', render: (r) => fmtNum(r.localPercent) },
+          { label: 'نسبة الدعم %', align: 'end', render: (r) => fmtNum(r.supportPercent) },
+          { label: 'الدعم (ج.م)', align: 'end', render: (r) => fmtNum(r.supportAmount) }
+        ],
+        rows: items,
+        empty: 'لا توجد أصناف مسجلة على هذه الشهادة'
+      })}
+      <div class="section-title" style="margin-top:16px">التحصيلات</div>
+      ${dataTable({
+        columns: [
+          { label: 'التاريخ', render: (r) => esc(fmtDate(r.date)) },
+          { label: 'طريقة التحصيل', render: (r) => esc(r.method || '—') },
+          { label: 'القيمة', align: 'end', render: (r) => fmtNum(r.amount) },
+          { label: 'الخصومات', align: 'end', render: (r) => fmtNum(collectionBreakdown(r).deductions) },
+          { label: 'صافي المحصل', align: 'end', render: (r) => fmtNum(collectionBreakdown(r).netAmount) }
+        ],
+        rows: cols,
+        empty: 'لا توجد تحصيلات مسجلة'
+      })}`,
+    footer: `<button class="btn btn-ghost" data-close>إغلاق</button>`
   });
 }
 
@@ -235,13 +440,120 @@ export default {
 
   actions() {
     const addLabel = { certs: 'شهادة جمركية', collections: 'تحصيل', transfers: 'تحويل', data: 'عميل' }[state.tab];
-    const importBtn = state.tab === 'certs'
-      ? `<button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>`
-      : '';
+    const importBtn = `<button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>`;
     return `${importBtn}<button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} ${addLabel} جديد</button>`;
   },
 
   onAction(action, btn, ctx) {
+    const pickIn = (o, keys) => {
+      for (const k of keys) {
+        const hit = Object.keys(o).find((h) => h.replace(/\s+/g, ' ').trim() === k);
+        if (hit && String(o[hit]).trim() !== '') return String(o[hit]).trim();
+      }
+      return '';
+    };
+
+    if (action === 'import' && state.tab === 'collections') {
+      importModal({
+        title: 'استيراد تحصيلات من Excel',
+        help: 'الأعمدة: رقم الشهادة، طريقة التحصيل، رقم الشيك أو الإيصال، البنك، التاريخ، القيمة المحصلة، ضريبة أ/ت/ص، ضريبة الدمغة، مديونية الضرائب، مصروفات تمويلية.',
+        mapRow: (o) => {
+          const certNo = pickIn(o, ['رقم الشهادة', 'رقم الشهادة الجمركية', 'certNo']);
+          const amount = parseNum(pickIn(o, ['القيمة المحصلة', 'القيمة', 'amount']));
+          if (!certNo || !amount) return null;
+          const row = {
+            certNo,
+            method: pickIn(o, ['طريقة التحصيل', 'طريقة التحصيل / السداد', 'method']) || COLLECTION_METHODS[0],
+            chequeNo: pickIn(o, ['رقم الشيك', 'الشيك / الإيصال', 'chequeNo']),
+            bankName: pickIn(o, ['البنك', 'bankName']),
+            date: pickIn(o, ['التاريخ', 'تاريخ التحويل', 'date']),
+            amount,
+            whtTax: parseNum(pickIn(o, ['ضريبة أ/ت/ص', 'whtTax'])),
+            stampDuty: parseNum(pickIn(o, ['ضريبة الدمغة', 'stampDuty'])),
+            taxDebt: parseNum(pickIn(o, ['مديونية الضرائب', 'taxDebt'])),
+            finExpense: parseNum(pickIn(o, ['مصروفات تمويلية', 'finExpense'])),
+            notes: pickIn(o, ['ملاحظات', 'notes'])
+          };
+          row.netAmount = collectionBreakdown(row).netAmount;
+          return row;
+        },
+        onImport: async (records) => {
+          await ctx.store.insertMany('collections', records);
+          toast(`تم استيراد ${records.length} تحصيل`, 'ok');
+          ctx.refresh();
+        }
+      });
+      return;
+    }
+
+    if (action === 'import' && state.tab === 'transfers') {
+      importModal({
+        title: 'استيراد تحويلات عملاء من Excel',
+        help: 'الأعمدة: العميل، أرقام الفواتير، أرقام الشهادات، القيمة، العملة، البنك، تاريخ التحويل، تاريخ الاستلام.',
+        mapRow: (o) => {
+          const clientName = pickIn(o, ['العميل', 'اسم العميل', 'clientName']);
+          const amount = parseNum(pickIn(o, ['القيمة', 'قيمة التحويل', 'amount']));
+          if (!clientName || !amount) return null;
+          return {
+            clientName,
+            invoiceNos: pickIn(o, ['الفواتير', 'أرقام الفواتير', 'invoiceNos']).split(/[,،]/).map((x) => x.trim()).filter(Boolean),
+            certNos: pickIn(o, ['الشهادات', 'أرقام الشهادات', 'certNos']).split(/[,،]/).map((x) => x.trim()).filter(Boolean),
+            amount,
+            currency: pickIn(o, ['العملة', 'currency']) || 'USD',
+            bankName: pickIn(o, ['البنك', 'bankName']),
+            transferDate: pickIn(o, ['تاريخ التحويل', 'transferDate']),
+            receivedDate: pickIn(o, ['تاريخ الاستلام', 'receivedDate']),
+            notes: pickIn(o, ['ملاحظات', 'notes'])
+          };
+        },
+        onImport: async (records) => {
+          await ctx.store.insertMany('transfers', records);
+          toast(`تم استيراد ${records.length} تحويل`, 'ok');
+          ctx.refresh();
+        }
+      });
+      return;
+    }
+
+    if (action === 'import' && state.tab === 'data') {
+      importModal({
+        title: 'استيراد عملاء وأصناف من Excel',
+        help: 'للعملاء: اسم العميل، بلد التصدير، ملاحظات. للأصناف: السنة المالية، كود الصنف، اسم الصنف، نسبة المكون المحلي %، نسبة دعم مجلس الوزراء %.',
+        mapRow: (o) => {
+          const name = pickIn(o, ['اسم العميل', 'العميل', 'name', 'clientName']);
+          const code = pickIn(o, ['كود الصنف', 'code']);
+          if (name && !code) {
+            return {
+              __coll: 'subsidyClients',
+              name,
+              country: pickIn(o, ['بلد التصدير', 'country']),
+              notes: pickIn(o, ['ملاحظات', 'notes'])
+            };
+          }
+          if (code) {
+            return {
+              __coll: 'subsidyItems',
+              year: pickIn(o, ['السنة المالية', 'السنة', 'year']),
+              code,
+              name: pickIn(o, ['اسم الصنف', 'name']),
+              localPercent: parseNum(pickIn(o, ['نسبة المكون المحلي %', 'المكون المحلي', 'localPercent'])),
+              supportPercent: parseNum(pickIn(o, ['نسبة الدعم %', 'نسبة دعم مجلس الوزراء %', 'supportPercent']))
+            };
+          }
+          return null;
+        },
+        onImport: async (records) => {
+          const clients = records.filter((r) => r.__coll === 'subsidyClients').map(({ __coll, ...r }) => r);
+          const items = records.filter((r) => r.__coll === 'subsidyItems').map(({ __coll, ...r }) => r);
+          if (clients.length) await ctx.store.insertMany('subsidyClients', clients);
+          if (items.length) await ctx.store.insertMany('subsidyItems', items);
+          toast(`تم استيراد ${clients.length} عميل و${items.length} صنف`, 'ok');
+          ctx.refresh();
+        }
+      });
+      return;
+    }
+
     if (action === 'import' && state.tab === 'certs') {
       const pick = (o, keys) => {
         for (const k of keys) {
@@ -372,6 +684,7 @@ export default {
             { label: 'الدعم المستحق', align: 'end', render: (r) => fmtNum(certSupportTotal(r)) },
             { label: 'المحصل', align: 'end', render: (r) => fmtNum(collectedNetForCert(collections, r.certNo)) },
             { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
+                <button class="btn btn-ghost btn-sm" data-view="${esc(r.id)}">عرض</button>
                 <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
                 <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
               </div>` }
@@ -482,11 +795,12 @@ export default {
     q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); }, 220));
 
     host.addEventListener('click', async (e) => {
-      const target = e.target.closest('[data-edit],[data-del],[data-edit-client],[data-del-client],[data-edit-item],[data-del-item],[data-add]');
+      const target = e.target.closest('[data-edit],[data-del],[data-view],[data-edit-client],[data-del-client],[data-edit-item],[data-del-item],[data-add]');
       if (!target) return;
       const d = target.dataset;
       if (d.add === 'client') return openClientForm(ctx);
       if (d.add === 'item') return openItemForm(ctx);
+      if (d.view) openCertView(ctx, data.subsidyCerts.find((c) => c.id === d.view));
       if (d.edit) openCertForm(ctx, data.subsidyCerts.find((c) => c.id === d.edit));
       if (d.editClient) openClientForm(ctx, data.subsidyClients.find((c) => c.id === d.editClient));
       if (d.editItem) openItemForm(ctx, data.subsidyItems.find((c) => c.id === d.editItem));
