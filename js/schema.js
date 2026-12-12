@@ -1,0 +1,169 @@
+/**
+ * تعريف البيانات والثوابت — كل الحقول والقوائم والتسميات في مكان واحد.
+ * أي تعديل على أسماء الحقول أو الخيارات أو التسميات العربية يتم من هنا فقط.
+ */
+
+export const APP = {
+  name: 'منظومة قسم التخليص الجمركي',
+  subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
+  version: '3.0.0',
+  schemaVersion: 3,
+  storageKey: 'mazag_customs_dept_v3',
+  defaultOrg: 'شركة الأمل الشريف للبلاستيك',
+  defaultDept: 'قسم التخليص الجمركي - دعم الصادرات'
+};
+
+/** مفاتيح النسخ القديمة — تُقرأ تلقائيًا عند أول تشغيل إن وُجدت. */
+export const LEGACY_KEYS = {
+  shipmentsPage: 'customs_system_v1_data',
+  tempPage: 'temp_admission_fifo_v3',
+  subsidyPage: ['exp_certs', 'exp_clients', 'exp_items', 'exp_collections', 'exp_client_transfers', 'exp_settings']
+};
+
+/* ------------------------------- الشحنات -------------------------------- */
+
+export const SHIPMENT_TYPES = ['استيراد نهائي', 'سماح مؤقت', 'تصدير نهائي', 'دروباك'];
+export const SHIPMENT_STATUS = ['قيد الشحن', 'تحت التخليص', 'عرض رقابي', 'مفرج عنها', 'تم الإغلاق'];
+export const INCOTERMS = ['FOB', 'CIF', 'EXW', 'CFR', 'DDP', 'FCA', 'CPT', 'DAP'];
+export const PORTS = ['الإسكندرية', 'الدخيلة', 'بورسعيد', 'دمياط', 'السخنة', 'الأدبية', 'سفاجا', 'نويبع', 'مطار القاهرة', 'برج العرب', 'أخرى'];
+export const CURRENCIES = ['USD', 'EUR', 'GBP', 'SAR', 'AED', 'EGP', 'CNY'];
+export const DOCUMENTS = ['بوليصة الشحن', 'الفاتورة التجارية', 'شهادة المنشأ', 'تسجيل ACID', 'إقرار المطابقة'];
+
+/* --------------------------- السماح المؤقت ------------------------------ */
+
+export const GUARANTEE_TYPES = ['خطاب ضمان بنكي', 'تأمين نقدي', 'تعهد مقبول'];
+export const GUARANTEE_LABELS = {
+  'خطاب ضمان بنكي': 'خطاب ضمان بنكي (LG)',
+  'تأمين نقدي': 'تأمين نقدي (أمانات)',
+  'تعهد مقبول': 'تعهد مقبول'
+};
+export const CUSTOMS_OFFICES = ['جمرك السخنة', 'جمرك الإسكندرية', 'جمرك الدخيلة', 'جمرك بورسعيد', 'جمرك دمياط', 'جمرك الأدبية', 'جمرك مطار القاهرة', 'جمرك برج العرب'];
+export const TEMP_MONTHS = 12;
+export const DEADLINE_WARN_DAYS = 60;
+export const DEADLINE_CRITICAL_DAYS = 30;
+
+/* ----------------------------- العهد والتكاليف --------------------------- */
+
+export const CUSTODY_STATUS = ['مفتوحة', 'معلقة', 'تمت التسوية'];
+export const COST_FIELDS = [
+  { key: 'duty', label: 'الضريبة الجمركية', short: 'جمارك' },
+  { key: 'vat', label: 'القيمة المضافة', short: 'ق.مضافة' },
+  { key: 'wht', label: 'أ.ت.ص', short: 'أ.ت.ص' },
+  { key: 'ag', label: 'مصاريف توكيل', short: 'توكيل' },
+  { key: 'tr', label: 'نقل داخلي', short: 'نقل' },
+  { key: 'br', label: 'أتعاب تخليص', short: 'تخليص' },
+  { key: 'pen', label: 'غرامات وأرضيات', short: 'غرامات' }
+];
+
+/* ------------------------------ دعم الصادرات ----------------------------- */
+
+export const SUBSIDY_STATUS = ['تجهيز مستندات', 'تم التقديم', 'ملاحظات واستيفاءات', 'معتمد للصرف', 'تم الصرف جزئياً', 'تم الصرف بالكامل'];
+export const SHIPPING_TYPES = ['صادر نهائي', 'سماح مؤقت', 'دروباك'];
+export const COLLECTION_METHODS = ['شيك بنكي', 'تحويل بنكي مباشر', 'إيداع نقدي بالخزينة/البنك'];
+export const SUBSIDY_CURRENCIES = ['USD', 'EUR', 'GBP', 'SAR'];
+
+/* -------------------------------- الأيام --------------------------------- */
+
+export const ALERT_DAYS = { freePeriod: 7, tempDue: 30 };
+
+/* ------------------------------ أشكال السجلات ---------------------------- */
+
+export function blankShipment() {
+  return {
+    id: '', code: '', type: SHIPMENT_TYPES[0], party: '', acid: '', bl: '', inco: 'FOB',
+    port: '', eta: '', free: '', status: SHIPMENT_STATUS[0], broker: '', goods: '',
+    invoiceValue: 0, currency: 'USD', declaration: '', releaseDate: '', docs: {},
+    notes: '', inboundId: '', createdAt: '', updatedAt: ''
+  };
+}
+
+export function blankInbound() {
+  return {
+    id: '', serialNo: '', certNo: '', year: '', releaseDate: '', factoryArrival: '',
+    supplierName: '', invoiceNo: '', invoiceDate: '', materialName: '', productType: '',
+    qty: 0, unitPrice: 0, unit: 'طن', customsOffice: '', guaranteeType: GUARANTEE_TYPES[0],
+    bankName: '', guaranteeDate: '', guaranteeExpiry: '', guaranteeNo: '', taxValue: 0,
+    durationMonths: TEMP_MONTHS, shipmentId: '', bl: '', acid: '', notes: '',
+    createdAt: '', updatedAt: ''
+  };
+}
+
+export function blankBom() {
+  return {
+    id: '', prodCode: '', prodName: '', productType: '', materialName: '', unit: 'طن',
+    netQty: 0, wastePct: 0, totalQtyPerUnit: 0, consumptionPct: null,
+    createdAt: '', updatedAt: ''
+  };
+}
+
+export function blankOutbound() {
+  return {
+    id: '', certNo: '', year: '', exportDate: '', customer: '', items: [], allocations: [],
+    createdAt: '', updatedAt: ''
+  };
+}
+
+export function blankCost() {
+  return {
+    id: '', sh: '', date: '', val: 0, cur: 'USD', fx: 1,
+    duty: 0, vat: 0, wht: 0, ag: 0, tr: 0, br: 0, pen: 0,
+    st: CUSTODY_STATUS[0], notes: '', createdAt: '', updatedAt: ''
+  };
+}
+
+export function blankHS() {
+  return {
+    id: '', code: '', desc: '', num: '', duty: 0, vat: 14, agr: '', reg: '', notes: '',
+    createdAt: '', updatedAt: ''
+  };
+}
+
+export function blankSubsidyCert() {
+  return {
+    id: '', fileNo: '', certYear: '', certNo: '', certDate: '', deadlineDate: '',
+    totInvForeign: 0, totNetTon: 0, invNo: '', invDate: '', orderNo: '', clientName: '',
+    destCountry: '', invQtyForeign: 0, invValForeign: 0, currency: 'USD', exchangeRate: 0,
+    totInvEGP: 0, shippingType: SHIPPING_TYPES[0], customOffice: '', shippingPort: '',
+    blNo: '', blDate: '', shippingLine: '', blNetTon: 0, diffTon: 0, inwardNo: '', inwardDate: '',
+    councilFormNo: '', status: SUBSIDY_STATUS[0], docs: [], items: [],
+    createdAt: '', updatedAt: ''
+  };
+}
+
+export function blankClient() {
+  return { id: '', name: '', country: '', notes: '', createdAt: '', updatedAt: '' };
+}
+
+export function blankSubsidyItem() {
+  return { id: '', year: '', code: '', name: '', localPercent: 0, supportPercent: 0, createdAt: '', updatedAt: '' };
+}
+
+export function blankCollection() {
+  return {
+    id: '', certNo: '', certDate: '', method: COLLECTION_METHODS[0], chequeNo: '', bankName: '',
+    date: '', amount: 0, whtTax: 0, stampDuty: 0, taxDebt: 0, finExpense: 0, netAmount: 0,
+    notes: '', createdAt: '', updatedAt: ''
+  };
+}
+
+export function blankTransfer() {
+  return {
+    id: '', invoiceNos: [], invoiceAllocations: [], certNos: [], clientName: '', councilFormNo: '',
+    amount: 0, currency: 'USD', bankName: '', transferDate: '', receivedDate: '', notes: '',
+    docs: [], createdAt: '', updatedAt: ''
+  };
+}
+
+export const COLLECTIONS = {
+  shipments: { label: 'الشحنات', blank: blankShipment },
+  inbounds: { label: 'شهادات الوارد', blank: blankInbound },
+  boms: { label: 'معادلات التصنيع', blank: blankBom },
+  outbounds: { label: 'شهادات الصادر', blank: blankOutbound },
+  costs: { label: 'العهد والتكاليف', blank: blankCost },
+  hs: { label: 'البنود الجمركية', blank: blankHS },
+  subsidyCerts: { label: 'الشهادات الجمركية', blank: blankSubsidyCert },
+  subsidyClients: { label: 'العملاء', blank: blankClient },
+  subsidyItems: { label: 'الأصناف ونسب الدعم', blank: blankSubsidyItem },
+  collections: { label: 'التحصيلات', blank: blankCollection },
+  transfers: { label: 'تحويلات العملاء', blank: blankTransfer }
+};

@@ -1,0 +1,191 @@
+/**
+ * الهيكل العام: التنقل، المسارات، وشريط الصفحة.
+ */
+import { openStore } from './store.js';
+import { APP } from './schema.js';
+import { icon, esc, toast } from './ui.js';
+import dashboard from './views/dashboard.js';
+import shipments from './views/shipments.js';
+import inbounds from './views/inbounds.js';
+import boms from './views/boms.js';
+import outbounds from './views/outbounds.js';
+import costs from './views/costs.js';
+import hs from './views/hs.js';
+import subsidy from './views/subsidy.js';
+import reports from './views/reports.js';
+import settings from './views/settings.js';
+
+const VIEWS = { dashboard, shipments, inbounds, boms, outbounds, costs, hs, subsidy, reports, settings };
+
+const NAV = [
+  { id: 'dashboard', label: 'لوحة المتابعة', icon: 'dashboard' },
+  { id: 'shipments', label: 'الشحنات', icon: 'box' },
+  { id: 'inbounds', label: 'شهادات الوارد', icon: 'inbound' },
+  { id: 'boms', label: 'معادلات التصنيع', icon: 'bom' },
+  { id: 'outbounds', label: 'شهادات الصادر', icon: 'outbound' },
+  { id: 'costs', label: 'العهد والتكاليف', icon: 'wallet' },
+  { id: 'hs', label: 'البنود الجمركية', icon: 'tag' },
+  { id: 'subsidy', label: 'دعم الصادرات', icon: 'money' },
+  { id: 'reports', label: 'التقارير', icon: 'chart' },
+  { id: 'settings', label: 'الإعدادات', icon: 'gear' }
+];
+
+const MOBILE_NAV = ['dashboard', 'shipments', 'inbounds', 'outbounds'];
+
+let store = null;
+let current = { view: 'dashboard', params: [] };
+
+function parseHash() {
+  const hash = window.location.hash.replace(/^#\/?/, '');
+  const parts = hash.split('/').filter(Boolean);
+  const view = parts[0] || 'dashboard';
+  return { view: VIEWS[view] ? view : 'dashboard', params: parts.slice(1) };
+}
+
+function go(hash) {
+  if (window.location.hash === hash) {
+    render();
+  } else {
+    window.location.hash = hash;
+  }
+}
+
+function navCounts(data) {
+  const alerts = data.__alerts || [];
+  return {
+    shipments: (data.shipments || []).filter((s) => !['تم الإغلاق', 'مفرج عنها'].includes(s.status)).length,
+    inbounds: (data.inbounds || []).filter((i) => !i.__settled).length,
+    alerts: alerts.filter((a) => a.severity === 'danger').length
+  };
+}
+
+function renderNav() {
+  const counts = navCounts(store.state);
+  const desktop = document.getElementById('nav-desktop');
+  const mobile = document.getElementById('nav-mobile');
+  const activeId = current.view;
+
+  desktop.innerHTML = NAV.map((item) => {
+    const count = item.id === 'shipments' ? counts.shipments : 0;
+    return `<a href="#/${item.id}" class="${item.id === activeId ? 'is-active' : ''}">
+      ${icon(item.icon)}<span>${esc(item.label)}</span>
+      ${count ? `<span class="count">${count}</span>` : ''}
+    </a>`;
+  }).join('');
+
+  mobile.innerHTML = MOBILE_NAV.map((id) => {
+    const item = NAV.find((n) => n.id === id);
+    return `<a href="#/${id}" class="${id === activeId ? 'is-active' : ''}">
+      ${icon(item.icon, 20)}<span>${esc(item.label.replace('شهادات ', ''))}</span>
+      ${id === 'dashboard' && counts.alerts ? '<span class="dot"></span>' : ''}
+    </a>`;
+  }).join('') + `<a href="#/settings" data-more class="${['costs', 'hs', 'subsidy', 'reports', 'settings', 'boms'].includes(activeId) ? 'is-active' : ''}">
+      ${icon('more', 20)}<span>المزيد</span></a>`;
+}
+
+function renderShell() {
+  const view = VIEWS[current.view];
+  document.getElementById('page-title').textContent = typeof view.title === 'function'
+    ? view.title(current.params, store.state)
+    : view.title;
+  document.getElementById('page-sub').textContent = typeof view.subtitle === 'function'
+    ? view.subtitle(current.params, store.state)
+    : (view.subtitle || '');
+  document.getElementById('appbar-actions').innerHTML = view.actions ? view.actions(current.params, store.state) : '';
+  const org = store.state.settings.org || APP.defaultOrg;
+  document.getElementById('brand-org').textContent = org;
+  document.getElementById('storage-note').textContent = store.adapter.describe();
+  renderNav();
+}
+
+function ctx() {
+  return {
+    store,
+    data: store.state,
+    params: current.params,
+    go,
+    refresh: () => render(),
+    setActions: () => {
+      const view = VIEWS[current.view];
+      document.getElementById('appbar-actions').innerHTML = view.actions ? view.actions(current.params, store.state) : '';
+    }
+  };
+}
+
+let rendering = false;
+function render() {
+  if (rendering) return;
+  rendering = true;
+  try {
+    const parsed = parseHash();
+    current = parsed;
+    renderShell();
+    const view = VIEWS[current.view];
+    const root = document.getElementById('view');
+    root.innerHTML = '';
+    // حاوية جديدة لكل عرض حتى لا تتراكم مستمعات الأحداث
+    const host = document.createElement('div');
+    host.className = 'view-inner';
+    root.appendChild(host);
+    view.render(host, ctx());
+    window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+  } catch (err) {
+    console.error(err);
+    document.getElementById('view').innerHTML = `<div class="card"><div class="card-body">
+      <h2 style="color:#a9202d;margin-bottom:8px">حدث خطأ في عرض الصفحة</h2>
+      <p class="small muted">${esc(err && err.message ? err.message : String(err))}</p>
+      <button class="btn btn-ghost" onclick="location.hash='#/dashboard'">العودة للوحة المتابعة</button>
+    </div></div>`;
+  } finally {
+    rendering = false;
+  }
+}
+
+function bindShell() {
+  const view = document.getElementById('view');
+  view.addEventListener('click', (e) => {
+    const link = e.target.closest('[data-href]');
+    if (link && !e.target.closest('button, input, select')) {
+      e.preventDefault();
+      go(link.dataset.href);
+    }
+  });
+
+  document.getElementById('appbar-actions').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const viewObj = VIEWS[current.view];
+    if (viewObj && viewObj.onAction) viewObj.onAction(btn.dataset.action, btn, ctx());
+  });
+
+  const sidebar = document.querySelector('.sidebar');
+  const scrim = document.getElementById('drawer-scrim');
+  const closeDrawer = () => {
+    sidebar.classList.remove('is-open');
+    scrim.hidden = true;
+  };
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-action="open-drawer"]')) {
+      sidebar.classList.add('is-open');
+      scrim.hidden = false;
+      return;
+    }
+    if (e.target === scrim || (sidebar.classList.contains('is-open') && e.target.closest('.nav a'))) {
+      closeDrawer();
+    }
+  });
+
+  window.addEventListener('hashchange', render);
+}
+
+async function boot() {
+  store = await openStore();
+  bindShell();
+  render();
+  if (store.saveError) toast(store.saveError, 'err');
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
+boot();

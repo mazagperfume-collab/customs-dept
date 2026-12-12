@@ -1,0 +1,387 @@
+/**
+ * أدوات الواجهة المشتركة: نصوص آمنة، أيقونات، جداول، نماذج، تنبيهات، تصدير.
+ */
+import { fmtDate, fmtNum, parseNum } from './calc.js';
+
+/* ------------------------------- نصوص آمنة ------------------------------- */
+
+export function esc(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function dash(value) {
+  const v = value === 0 ? '0' : value;
+  if (v === null || v === undefined || v === '' || v === '-') return '<span class="muted">—</span>';
+  return esc(v);
+}
+
+/* -------------------------------- أيقونات -------------------------------- */
+
+const PATHS = {
+  dashboard: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/>',
+  box: '<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>',
+  inbound: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/>',
+  outbound: '<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M4 5h16"/>',
+  bom: '<path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3"/>',
+  wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1.2"/>',
+  tag: '<path d="M20.5 13.3 13 20.8a2 2 0 0 1-2.8 0L3.2 13.8a2 2 0 0 1-.6-1.4V5a2 2 0 0 1 2-2h7.4a2 2 0 0 1 1.4.6l7.1 7.1a2 2 0 0 1 0 2.6z"/><circle cx="7.8" cy="7.8" r="1.3"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 17h12v4H6z"/>',
+  download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/>',
+  upload: '<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M4 3h16"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="m4 12 5 5L20 6"/>',
+  alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+  money: '<path d="M12 2v20"/><path d="M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.5 9.2 9.5 12 9.5s5 1.1 5 3-2.2 3-5 3-5-1.1-5-3"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
+};
+
+export function icon(name, size = 18) {
+  const path = PATHS[name] || PATHS.box;
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+
+/* -------------------------------- تنبيهات -------------------------------- */
+
+export function toast(message, kind = '') {
+  const host = document.getElementById('toasts');
+  if (!host) return;
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  el.textContent = message;
+  host.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity .2s';
+    setTimeout(() => el.remove(), 220);
+  }, kind === 'err' ? 5200 : 3000);
+}
+
+/* -------------------------------- النوافذ -------------------------------- */
+
+export function openModal({ title, body, footer = '', wide = false }) {
+  const root = document.getElementById('modal-root');
+  const scrim = document.createElement('div');
+  scrim.className = 'modal-scrim';
+  scrim.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true" ${wide ? 'style="width:min(880px,100%)"' : ''}>
+      <div class="modal-head">
+        <h3>${esc(title)}</h3>
+        <button class="icon-btn" data-close aria-label="إغلاق">${icon('close')}</button>
+      </div>
+      <div class="modal-body">${body}</div>
+      ${footer ? `<div class="modal-foot">${footer}</div>` : ''}
+    </div>`;
+  root.appendChild(scrim);
+  const close = () => scrim.remove();
+  scrim.addEventListener('click', (e) => {
+    if (e.target === scrim || e.target.closest('[data-close]')) close();
+  });
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      close();
+      document.removeEventListener('keydown', onKey);
+    }
+  };
+  document.addEventListener('keydown', onKey);
+  return { root: scrim, close, body: scrim.querySelector('.modal-body') };
+}
+
+export function confirmAction({ title = 'تأكيد', message = '', confirmLabel = 'تأكيد', danger = false }) {
+  return new Promise((resolve) => {
+    const m = openModal({
+      title,
+      body: `<p style="font-size:13.5px;line-height:1.7">${esc(message)}</p>`,
+      footer: `<button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-yes>${esc(confirmLabel)}</button>
+               <button class="btn btn-ghost" data-close>إلغاء</button>`
+    });
+    m.root.addEventListener('click', (e) => {
+      if (e.target.closest('[data-yes]')) {
+        resolve(true);
+        m.close();
+      } else if (e.target.closest('[data-close]')) {
+        resolve(false);
+        m.close();
+      }
+    });
+  });
+}
+
+/* -------------------------------- النماذج -------------------------------- */
+
+function control(field, value) {
+  const id = `f_${field.name}`;
+  const common = `id="${id}" name="${field.name}" ${field.required ? 'required' : ''} ${field.disabled ? 'disabled' : ''}`;
+  const v = value === null || value === undefined ? '' : value;
+  if (field.type === 'select') {
+    const opts = (field.options || []).map((opt) => {
+      const isObj = typeof opt === 'object';
+      const val = isObj ? opt.value : opt;
+      const label = isObj ? opt.label : opt;
+      return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(label)}</option>`;
+    }).join('');
+    const blank = field.allowBlank ? `<option value="" ${v === '' ? 'selected' : ''}>${esc(field.blankLabel || '—')}</option>` : '';
+    return `<select class="input" ${common}>${blank}${opts}</select>`;
+  }
+  if (field.type === 'textarea') {
+    return `<textarea ${common} rows="${field.rows || 3}" placeholder="${esc(field.placeholder || '')}">${esc(v)}</textarea>`;
+  }
+  if (field.type === 'checkbox') {
+    return `<label class="check-row"><input type="checkbox" ${common} ${v ? 'checked' : ''}> ${esc(field.checkboxLabel || field.label)}</label>`;
+  }
+  const type = field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : field.type === 'tel' ? 'tel' : 'text';
+  const step = field.type === 'number' ? `step="${field.step || 'any'}"` : '';
+  return `<input class="input" type="${type}" ${common} ${step} value="${esc(v)}" placeholder="${esc(field.placeholder || '')}" ${field.inputmode ? `inputmode="${field.inputmode}"` : ''}>`;
+}
+
+export function fieldsHTML(fields, values = {}) {
+  return `<form class="form-grid" id="modal-form" novalidate>
+    ${fields.map((f) => {
+      if (f.type === 'checkbox') {
+        return `<div class="field" style="grid-column:1/-1">${control(f, values[f.name])}</div>`;
+      }
+      const span = f.span === 'full' ? 'grid-column:1/-1' : f.span === 2 ? 'grid-column:1/-1' : '';
+      return `<div class="field ${f.required ? 'req' : ''}" style="${span}">
+        <label for="f_${f.name}">${esc(f.label)}</label>
+        ${control(f, values[f.name])}
+        ${f.help ? `<span class="help">${esc(f.help)}</span>` : ''}
+      </div>`;
+    }).join('')}
+  </form>`;
+}
+
+export function readForm(fields) {
+  const values = {};
+  fields.forEach((f) => {
+    const el = document.getElementById(`f_${f.name}`);
+    if (!el) return;
+    if (f.type === 'checkbox') values[f.name] = el.checked;
+    else if (f.type === 'number') values[f.name] = parseNum(el.value);
+    else values[f.name] = el.value.trim();
+  });
+  return values;
+}
+
+/**
+ * نافذة نموذج موحّدة.
+ * onSubmit(values, helpers) — استخدم helpers.error(msg) لمنع الإغلاق.
+ */
+export function formModal({ title, fields, values = {}, submitLabel = 'حفظ', onSubmit, wide = true, note = '' }) {
+  const m = openModal({
+    title,
+    wide,
+    body: `${note ? `<div class="notice" style="margin-bottom:12px">${icon('alert')}<div>${esc(note)}</div></div>` : ''}
+      <div id="form-error" class="notice warn" style="display:none;margin-bottom:12px"></div>
+      ${fieldsHTML(fields, values)}`,
+    footer: `<button class="btn btn-primary" data-submit>${esc(submitLabel)}</button>
+             <button class="btn btn-ghost" data-close>إلغاء</button>`
+  });
+
+  const errorBox = m.root.querySelector('#form-error');
+  const showError = (msg) => {
+    errorBox.style.display = 'flex';
+    errorBox.innerHTML = `${icon('alert')}<div>${esc(msg)}</div>`;
+    errorBox.scrollIntoView({ block: 'nearest' });
+  };
+
+  const submit = async () => {
+    const formEl = m.root.querySelector('#modal-form');
+    const missing = fields.filter((f) => f.required).find((f) => {
+      const el = document.getElementById(`f_${f.name}`);
+      return el && !String(el.value || '').trim();
+    });
+    if (missing) {
+      showError(`الحقل مطلوب: ${missing.label}`);
+      return;
+    }
+    const result = readForm(fields);
+    try {
+      const keepOpen = await onSubmit(result, { error: showError, close: m.close, formEl });
+      if (!keepOpen) m.close();
+    } catch (err) {
+      showError(err && err.message ? err.message : 'حدث خطأ غير متوقع');
+    }
+  };
+
+  m.root.addEventListener('click', (e) => {
+    if (e.target.closest('[data-submit]')) submit();
+  });
+  m.root.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+      e.preventDefault();
+      submit();
+    }
+  });
+  return m;
+}
+
+/* -------------------------------- الجداول -------------------------------- */
+
+export function dataTable({ columns, rows, empty = 'لا توجد بيانات', rowKey = 'id', rowHref = null, footer = '' }) {
+  if (!rows.length) {
+    return `<div class="empty">
+      <div class="empty-icon">${icon('box', 34)}</div>
+      <h3>${esc(empty)}</h3>
+      <p class="muted small">ابدأ بإضافة أول سجل من الزر أعلى الصفحة.</p>
+    </div>`;
+  }
+  const head = columns.map((c) => `<th class="${c.align === 'end' ? 'num' : ''}" ${c.width ? `style="width:${c.width}"` : ''}>${esc(c.label)}</th>`).join('');
+  const body = rows.map((row, index) => {
+    const tds = columns.map((c) => {
+      const raw = c.render ? c.render(row, index) : dash(row[c.key]);
+      const cls = [c.align === 'end' ? 'num' : '', c.className || ''].filter(Boolean).join(' ');
+      return `<td class="${cls}">${raw}</td>`;
+    }).join('');
+    const attrs = rowHref
+      ? `class="is-clickable" data-href="${esc(rowHref(row))}"`
+      : `data-index="${index}"`;
+    return `<tr ${attrs} data-id="${esc(row[rowKey] || '')}">${tds}</tr>`;
+  }).join('');
+  return `<div class="table-wrap"><table class="data"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${footer}`;
+}
+
+/** يربط النقر على صفوف الجدول داخل عنصر معيّن. */
+export function bindRowClicks(container, rows, onRow) {
+  container.querySelectorAll('tbody tr[data-index]').forEach((tr) => {
+    tr.addEventListener('click', (e) => {
+      if (e.target.closest('button, a, input, select')) return;
+      const row = rows[Number(tr.dataset.index)];
+      if (row) onRow(row, e);
+    });
+  });
+}
+
+export function pill(text, kind = '') {
+  return `<span class="pill ${kind}">${esc(text)}</span>`;
+}
+
+/* -------------------------------- التصدير -------------------------------- */
+
+export function downloadBlob(filename, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export function exportCSV(filename, headers, rows) {
+  const esc1 = (v) => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`;
+  const csv = [headers.map(esc1).join(','), ...rows.map((r) => r.map(esc1).join(','))].join('\r\n');
+  downloadBlob(filename, new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
+}
+
+/** تصدير Excel حقيقي عبر SheetJS المحمّل محليًا. sheets = [{name, rows:[[...]]}] */
+export function exportXLSX(filename, sheets) {
+  if (!window.XLSX) {
+    toast('مكتبة Excel غير محمّلة', 'err');
+    return;
+  }
+  const wb = window.XLSX.utils.book_new();
+  sheets.forEach((sheet) => {
+    const ws = window.XLSX.utils.aoa_to_sheet(sheet.rows);
+    const widths = (sheet.rows[0] || []).map((_, i) => ({
+      wch: Math.min(38, Math.max(10, ...sheet.rows.map((r) => String(r[i] === undefined ? '' : r[i]).length + 2)))
+    }));
+    ws['!cols'] = widths;
+    window.XLSX.utils.book_append_sheet(wb, ws, sheet.name.slice(0, 31));
+  });
+  window.XLSX.writeFile(wb, filename);
+}
+
+/** قراءة ملف Excel أو CSV إلى مصفوفة صفوف. */
+export function readSheetFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة الملف'));
+    reader.onload = () => {
+      try {
+        if (!window.XLSX) throw new Error('مكتبة Excel غير محمّلة');
+        const data = new Uint8Array(reader.result);
+        const wb = window.XLSX.read(data, { type: 'array' });
+        const first = wb.SheetNames[0];
+        const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[first], { header: 1, raw: false, defval: '' });
+        resolve(rows.filter((r) => r.some((c) => String(c).trim() !== '')));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+export function readJSONFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة الملف'));
+    reader.onload = () => {
+      try {
+        resolve(JSON.parse(reader.result));
+      } catch (err) {
+        reject(new Error('ملف JSON غير صالح'));
+      }
+    };
+    reader.readAsText(file);
+  });
+}
+
+/* -------------------------------- الطباعة -------------------------------- */
+
+export function printHTML(html, title = '') {
+  const holder = document.createElement('div');
+  holder.className = 'print-root';
+  holder.innerHTML = html;
+  document.body.appendChild(holder);
+  document.body.classList.add('is-printing');
+  const prevTitle = document.title;
+  if (title) document.title = title;
+  const cleanup = () => {
+    document.body.classList.remove('is-printing');
+    holder.remove();
+    document.title = prevTitle;
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  setTimeout(() => {
+    window.print();
+    setTimeout(cleanup, 1200);
+  }, 60);
+}
+
+/* ------------------------------- أدوات عامة ------------------------------ */
+
+export function debounce(fn, wait = 220) {
+  let t = 0;
+  return (...args) => {
+    clearTimeout(t);
+    t = setTimeout(() => fn(...args), wait);
+  };
+}
+
+export function searchMatch(haystack, needle) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  return norm(haystack).includes(norm(needle));
+}
+
+export function sum(rows, fn) {
+  return rows.reduce((acc, row) => acc + (Number(fn(row)) || 0), 0);
+}
+
+export { fmtDate, fmtNum, parseNum };

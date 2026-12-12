@@ -1,0 +1,342 @@
+/**
+ * شهادات الوارد (الإفراج المؤقت) — الضمانات والمهل والكميات المتبقية.
+ */
+import {
+  inboundStats, fmtDate, fmtNum, fmtQty, fmtEGP, fmtDays, daysKind, addMonthsISO,
+  todayISO, parseNum, refundBreakdown
+} from '../calc.js';
+import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS } from '../schema.js';
+import {
+  icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast,
+  exportXLSX, searchMatch, debounce
+} from '../ui.js';
+
+const state = { q: '', year: '', guarantee: '' };
+
+function nextSerial(data) {
+  return (data.inbounds || []).reduce((m, i) => Math.max(m, parseNum(i.serialNo)), 0) + 1;
+}
+
+export function inboundFields() {
+  return [
+    { name: 'serialNo', label: 'م (المسلسل)', type: 'number', help: 'يُترك فارغًا ليُسند تلقائيًا' },
+    { name: 'certNo', label: 'رقم الافراج', required: true, placeholder: 'مثال: 45892 / 2026' },
+    { name: 'year', label: 'السنة', type: 'number', required: true, placeholder: 'مثال: 2026' },
+    { name: 'releaseDate', label: 'تاريخ الافراج', type: 'date', required: true },
+    { name: 'factoryArrival', label: 'وصول المصنع', type: 'date' },
+    { name: 'supplierName', label: 'أسم المورد', required: true },
+    { name: 'invoiceNo', label: 'رقم الفاتوره' },
+    { name: 'invoiceDate', label: 'تاريخ الفاتورة', type: 'date' },
+    { name: 'materialName', label: 'نوع الخامة', required: true, placeholder: 'مثال: PVC Resin 1091' },
+    { name: 'productType', label: 'نوع المنتج', required: true, placeholder: 'مثال: مواسير / وصلات' },
+    { name: 'qty', label: 'الكمية بالطن', type: 'number', required: true, step: '0.001' },
+    { name: 'unitPrice', label: 'سعر الوحدة (ج.م / طن)', type: 'number', step: '0.01' },
+    { name: 'customsOffice', label: 'الجمرك', type: 'select', options: CUSTOMS_OFFICES, required: true, allowBlank: true, blankLabel: 'اختر الجمرك' },
+    { name: 'guaranteeType', label: 'نوع الضمان', type: 'select', required: true, options: GUARANTEE_TYPES.map((g) => ({ value: g, label: GUARANTEE_LABELS[g] })) },
+    { name: 'bankName', label: 'البنك' },
+    { name: 'guaranteeDate', label: 'تاريخ الضمان', type: 'date' },
+    { name: 'guaranteeExpiry', label: 'تاريخ انتهاء الضمان', type: 'date', required: true },
+    { name: 'guaranteeNo', label: 'رقم خطاب الضمان' },
+    { name: 'taxValue', label: 'قيمة الضمان (ج.م)', type: 'number', required: true, step: '0.01' },
+    { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
+  ];
+}
+
+/** نموذج إضافة/تعديل شهادة وارد — يُستخدم أيضًا من شاشة الشحنات. */
+export function openInboundForm(ctx, values = {}, options = {}) {
+  const data = ctx.data;
+  const initial = {
+    serialNo: nextSerial(data),
+    year: new Date().getFullYear(),
+    releaseDate: todayISO(),
+    guaranteeExpiry: addMonthsISO(todayISO(), TEMP_MONTHS),
+    guaranteeType: GUARANTEE_TYPES[0],
+    ...values
+  };
+  return formModal({
+    title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
+    fields: inboundFields(),
+    values: initial,
+    submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشهادة',
+    onSubmit: async (vals, helpers) => {
+      const duplicate = (data.inbounds || []).find((i) =>
+        i.id !== values.id && String(i.certNo).trim() === String(vals.certNo).trim()
+      );
+      if (duplicate) {
+        helpers.error(`رقم الافراج (${vals.certNo}) مسجل مسبقًا في شهادة أخرى.`);
+        return true;
+      }
+      const payload = {
+        ...vals,
+        durationMonths: TEMP_MONTHS,
+        shipmentId: values.shipmentId || '',
+        bl: values.bl || '',
+        acid: values.acid || ''
+      };
+      if (values.id) {
+        await ctx.store.update('inbounds', values.id, payload);
+        toast('تم حفظ التعديل', 'ok');
+      } else {
+        const created = await ctx.store.insert('inbounds', payload);
+        toast('تمت إضافة شهادة الوارد', 'ok');
+        if (options.onSaved) options.onSaved(created);
+      }
+      ctx.refresh();
+      return false;
+    }
+  });
+}
+
+function filtered(data) {
+  return (data.inbounds || [])
+    .filter((i) => {
+      if (state.year && String(i.year) !== state.year) return false;
+      if (state.guarantee && i.guaranteeType !== state.guarantee) return false;
+      if (state.q) {
+        const hay = [i.certNo, i.supplierName, i.materialName, i.productType, i.guaranteeNo, i.invoiceNo, i.bankName, i.customsOffice].join(' ');
+        if (!searchMatch(hay, state.q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => String(a.releaseDate || '').localeCompare(String(b.releaseDate || '')));
+}
+
+export default {
+  title: 'شهادات الوارد',
+  subtitle: 'الإفراج المؤقت، الضمانات، والمهل الجمركية',
+
+  actions() {
+    return `<button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
+      <button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} شهادة وارد</button>`;
+  },
+
+  onAction(action, btn, ctx) {
+    if (action === 'add') openInboundForm(ctx);
+    if (action === 'export') {
+      const rows = [['م', 'رقم الافراج', 'السنة', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية']];
+      (ctx.data.inbounds || []).forEach((i) => {
+        const s = inboundStats(ctx.data, i.id);
+        rows.push([i.serialNo, i.certNo, i.year, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType,
+          parseNum(i.qty), i.customsOffice, GUARANTEE_LABELS[i.guaranteeType] || i.guaranteeType, i.bankName,
+          fmtDate(i.guaranteeExpiry), i.guaranteeNo, parseNum(i.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0]);
+      });
+      exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows }]);
+    }
+  },
+
+  render(root, ctx) {
+    const data = ctx.data;
+    const rows = filtered(data);
+    const years = [...new Set((data.inbounds || []).map((i) => String(i.year)).filter(Boolean))].sort();
+
+    root.innerHTML = `
+      <div class="card">
+        <div class="card-body">
+          <div class="filters">
+            <div class="search-wrap">${icon('search', 16)}
+              <input id="inb-q" type="search" placeholder="ابحث برقم الافراج أو المورد أو الخامة أو خطاب الضمان" value="${esc(state.q)}">
+            </div>
+            <select id="inb-year"><option value="">كل السنوات</option>
+              ${years.map((y) => `<option value="${esc(y)}" ${state.year === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}
+            </select>
+            <select id="inb-guarantee"><option value="">كل أنواع الضمان</option>
+              ${GUARANTEE_TYPES.map((g) => `<option value="${esc(g)}" ${state.guarantee === g ? 'selected' : ''}>${esc(GUARANTEE_LABELS[g])}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="card-head" style="border-top:1px solid var(--line-soft)">
+          <h2>سجل شهادات الوارد (مرتبة FIFO)</h2>
+          <span class="hint">${rows.length} شهادة</span>
+        </div>
+        <div class="card-body tight" id="inb-table"></div>
+      </div>`;
+
+    const table = root.querySelector('#inb-table');
+    table.innerHTML = dataTable({
+      columns: [
+        { label: 'م', render: (r) => dash(r.serialNo) },
+        { label: 'رقم الافراج', render: (r) => `<a href="#/inbounds/${esc(r.id)}" class="strong">${esc(r.certNo || '—')}</a>` },
+        { label: 'تاريخ الافراج', render: (r) => esc(fmtDate(r.releaseDate)) },
+        { label: 'المورد', render: (r) => esc(r.supplierName || '—') },
+        { label: 'الخامة', render: (r) => esc(r.materialName || '—') },
+        { label: 'الكمية', align: 'end', render: (r) => `${fmtQty(r.qty)} طن` },
+        { label: 'الضمان', render: (r) => pill(GUARANTEE_LABELS[r.guaranteeType] || r.guaranteeType || '—', 'info') },
+        { label: 'قيمة الضمان', align: 'end', render: (r) => fmtNum(r.taxValue) },
+        {
+          label: 'المتبقي', align: 'end', render: (r) => {
+            const s = inboundStats(data, r.id);
+            if (!s) return '—';
+            return `${fmtNum(s.remainingTax)}<div class="small muted">${fmtQty(s.remainingQty)} طن</div>`;
+          }
+        },
+        {
+          label: 'نهاية المهلة', render: (r) => {
+            const s = inboundStats(data, r.id);
+            if (!s) return '—';
+            return `${esc(fmtDate(s.settlementDue))}<div class="small">${pill(fmtDays(s.guaranteeDays), daysKind(s.guaranteeDays, 60))}</div>`;
+          }
+        },
+        { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
+            <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
+            <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
+          </div>` }
+      ],
+      rows,
+      empty: 'لا توجد شهادات وارد مسجلة'
+    });
+
+    bindRowClicks(table, rows, (row) => ctx.go(`#/inbounds/${row.id}`));
+    table.addEventListener('click', async (e) => {
+      const edit = e.target.closest('[data-edit]');
+      const del = e.target.closest('[data-del]');
+      if (edit) {
+        e.stopPropagation();
+        const row = data.inbounds.find((i) => i.id === edit.dataset.edit);
+        openInboundForm(ctx, row);
+      }
+      if (del) {
+        e.stopPropagation();
+        const row = data.inbounds.find((i) => i.id === del.dataset.del);
+        const s = inboundStats(data, row.id);
+        const extra = s && s.exportedQty > 0 ? ' هذه الشهادة مسواة جزئيًا بالصادر وسيُعاد حساب التسويات.' : '';
+        if (await confirmAction({ title: 'حذف شهادة وارد', message: `سيتم حذف الشهادة ${row.certNo}.${extra}`, confirmLabel: 'حذف', danger: true })) {
+          await ctx.store.remove('inbounds', row.id);
+          toast('تم الحذف', 'ok');
+          ctx.refresh();
+        }
+      }
+    });
+
+    const q = root.querySelector('#inb-q');
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); this.render(root, ctx); }, 220));
+    root.querySelector('#inb-year').addEventListener('change', (e) => { state.year = e.target.value; this.render(root, ctx); });
+    root.querySelector('#inb-guarantee').addEventListener('change', (e) => { state.guarantee = e.target.value; this.render(root, ctx); });
+  }
+};
+
+/* ------------------------------- شاشة التفاصيل ---------------------------- */
+
+export function renderInboundDetail(root, ctx, id) {
+  const data = ctx.data;
+  const inb = data.inbounds.find((i) => i.id === id);
+  if (!inb) {
+    root.innerHTML = `<div class="card"><div class="card-body">الشهادة غير موجودة. <a href="#/inbounds">رجوع</a></div></div>`;
+    return;
+  }
+  const s = inboundStats(data, id);
+  const shipment = (data.shipments || []).find((sh) => sh.id === inb.shipmentId);
+  const allocs = [];
+  (data.outbounds || []).forEach((out) => {
+    (out.allocations || []).forEach((a) => {
+      if (a.inboundId === id) allocs.push({ ...a, outCertNo: out.certNo, outDate: out.exportDate });
+    });
+  });
+  const split = refundBreakdown(allocs, data.inbounds);
+
+  root.innerHTML = `
+    <div class="row between" style="margin-bottom:12px">
+      <a class="btn btn-ghost btn-sm" href="#/inbounds">← رجوع لشهادات الوارد</a>
+      <div class="row">
+        <button class="btn btn-ghost btn-sm" data-act="extend">${icon('clock', 16)} مد مهلة الضمان</button>
+        <button class="btn btn-ghost btn-sm" data-act="edit">${icon('edit', 16)} تعديل</button>
+        <button class="btn btn-danger btn-sm" data-act="del">${icon('trash', 16)} حذف</button>
+      </div>
+    </div>
+
+    <div class="grid kpi" style="margin-bottom:14px">
+      <div class="kpi-card"><div class="kpi-num">${fmtQty(s.qty)}</div><div class="kpi-lbl">الكمية المستوردة (طن)</div><div class="kpi-sub">مُسوّى ${fmtQty(s.exportedQty)} — متبقي ${fmtQty(s.remainingQty)}</div></div>
+      <div class="kpi-card warn"><div class="kpi-num">${fmtNum(s.remainingTax)}</div><div class="kpi-lbl">الضمان المعلق (ج.م)</div><div class="kpi-sub">من إجمالي ${fmtEGP(s.taxValue)}</div></div>
+      <div class="kpi-card ${s.settled ? 'ok' : 'danger'}"><div class="kpi-num">${s.completion}%</div><div class="kpi-lbl">نسبة إتمام التسوية</div><div class="kpi-sub">${s.settled ? 'مسواة بالكامل' : 'غير مسواة'}</div></div>
+      <div class="kpi-card"><div class="kpi-num">${pill(fmtDays(s.guaranteeDays), daysKind(s.guaranteeDays, 60))}</div><div class="kpi-lbl">المتبقي على انتهاء الضمان</div><div class="kpi-sub">${esc(fmtDate(inb.guaranteeExpiry))}</div></div>
+    </div>
+
+    <div class="grid two">
+      <div class="card">
+        <div class="card-head"><h2>بيانات الشهادة</h2></div>
+        <div class="card-body">
+          <dl class="dl">
+            <div><dt>رقم الافراج</dt><dd>${dash(inb.certNo)}</dd></div>
+            <div><dt>السنة</dt><dd>${dash(inb.year)}</dd></div>
+            <div><dt>تاريخ الافراج</dt><dd>${esc(fmtDate(inb.releaseDate))}</dd></div>
+            <div><dt>وصول المصنع</dt><dd>${esc(fmtDate(inb.factoryArrival))}</dd></div>
+            <div><dt>أسم المورد</dt><dd>${dash(inb.supplierName)}</dd></div>
+            <div><dt>رقم الفاتوره</dt><dd>${dash(inb.invoiceNo)}</dd></div>
+            <div><dt>تاريخ الفاتورة</dt><dd>${esc(fmtDate(inb.invoiceDate))}</dd></div>
+            <div><dt>نوع الخامة</dt><dd>${dash(inb.materialName)}</dd></div>
+            <div><dt>نوع المنتج</dt><dd>${dash(inb.productType)}</dd></div>
+            <div><dt>الكمية بالطن</dt><dd>${fmtQty(inb.qty)}</dd></div>
+            <div><dt>سعر الوحدة</dt><dd>${fmtNum(inb.unitPrice)}</dd></div>
+            <div><dt>الجمرك</dt><dd>${dash(inb.customsOffice)}</dd></div>
+          </dl>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>الضمان والمهلة</h2></div>
+        <div class="card-body">
+          <dl class="dl">
+            <div><dt>نوع الضمان</dt><dd>${pill(GUARANTEE_LABELS[inb.guaranteeType] || inb.guaranteeType || '—', 'info')}</dd></div>
+            <div><dt>البنك</dt><dd>${dash(inb.bankName)}</dd></div>
+            <div><dt>تاريخ الضمان</dt><dd>${esc(fmtDate(inb.guaranteeDate))}</dd></div>
+            <div><dt>تاريخ انتهاء الضمان</dt><dd>${esc(fmtDate(inb.guaranteeExpiry))}</dd></div>
+            <div><dt>رقم خطاب الضمان</dt><dd>${dash(inb.guaranteeNo)}</dd></div>
+            <div><dt>قيمة الضمان</dt><dd>${fmtEGP(inb.taxValue)}</dd></div>
+            <div><dt>المسترد من الضمان</dt><dd>${fmtEGP(s.exportedGuaranteeValue)}</dd></div>
+            <div><dt>نهاية مهلة التسوية</dt><dd>${esc(fmtDate(s.settlementDue))}</dd></div>
+            <div><dt>الشحنة المرتبطة</dt><dd>${shipment ? `<a href="#/shipments/${esc(shipment.id)}">${esc(shipment.code)}</a>` : '<span class="muted">—</span>'}</dd></div>
+          </dl>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>قيود التسوية من شهادات الصادر (FIFO)</h2>
+        <span class="hint">${allocs.length} قيد — استرداد خطابات ${fmtNum(split.letter)} / نقدي ${fmtNum(split.cash)}</span>
+      </div>
+      <div class="card-body tight">
+        ${dataTable({
+          columns: [
+            { label: 'شهادة الصادر', render: (r) => esc(r.outCertNo || '—') },
+            { label: 'تاريخ التصدير', render: (r) => esc(fmtDate(r.outDate)) },
+            { label: 'الصنف', render: (r) => esc(r.itemProdName || r.itemProdCode || '—') },
+            { label: 'الخامة المستخدمة', render: (r) => esc(r.materialName || '—') },
+            { label: 'الكمية المخصومة (طن)', align: 'end', render: (r) => fmtQty(r.totalUsed) },
+            { label: 'قيمة الضمان المستردة', align: 'end', render: (r) => fmtNum(r.taxRefunded) }
+          ],
+          rows: allocs,
+          empty: 'لم تُخصم من هذه الشهادة أي كميات بعد'
+        })}
+      </div>
+    </div>
+
+    ${inb.notes ? `<div class="card"><div class="card-head"><h2>ملاحظات</h2></div><div class="card-body"><p class="small">${esc(inb.notes)}</p></div></div>` : ''}
+  `;
+
+  root.addEventListener('click', async (e) => {
+    const act = e.target.closest('[data-act]');
+    if (!act) return;
+    if (act.dataset.act === 'edit') openInboundForm(ctx, inb);
+    if (act.dataset.act === 'del') {
+      if (await confirmAction({ title: 'حذف شهادة وارد', message: `سيتم حذف الشهادة ${inb.certNo} وإعادة حساب التسويات.`, confirmLabel: 'حذف', danger: true })) {
+        await ctx.store.remove('inbounds', inb.id);
+        toast('تم الحذف', 'ok');
+        ctx.go('#/inbounds');
+      }
+    }
+    if (act.dataset.act === 'extend') {
+      formModal({
+        title: 'مد مهلة الضمان',
+        fields: [{ name: 'months', label: 'عدد الأشهر الإضافية', type: 'number', required: true }],
+        values: { months: 3 },
+        submitLabel: 'مد المهلة',
+        onSubmit: async (vals) => {
+          const newExpiry = addMonthsISO(inb.guaranteeExpiry || todayISO(), parseNum(vals.months));
+          await ctx.store.update('inbounds', inb.id, { guaranteeExpiry: newExpiry });
+          toast(`تم مد المهلة إلى ${fmtDate(newExpiry)}`, 'ok');
+          ctx.refresh();
+          return false;
+        }
+      });
+    }
+  });
+}

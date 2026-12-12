@@ -1,0 +1,17 @@
+{
+  "name": "منظومة قسم التخليص الجمركي",
+  "short_name": "التخليص الجمركي",
+  "description": "إدارة الشحنات، البنود الجمركية، العهد والتكاليف، والسماح المؤقت ودعم الصادرات.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f5f9",
+  "theme_color": "#12395c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

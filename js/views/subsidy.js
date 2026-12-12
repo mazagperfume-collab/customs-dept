@@ -1,0 +1,453 @@
+/**
+ * دعم الصادرات والرقابة المالية: الشهادات الجمركية، التحصيلات، تحويلات العملاء،
+ * ودليل العملاء والأصناف بنسب المكون المحلي ودعم مجلس الوزراء.
+ */
+import {
+  fmtDate, fmtNum, fmtQty, fmtEGP, fmtDays, daysKind, daysUntil, parseNum, todayISO,
+  supportAmount, collectionBreakdown, collectedNetForCert, certSupportTotal
+} from '../calc.js';
+import {
+  SUBSIDY_STATUS, SHIPPING_TYPES, COLLECTION_METHODS, SUBSIDY_CURRENCIES, CUSTOMS_OFFICES, PORTS
+} from '../schema.js';
+import {
+  icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce
+} from '../ui.js';
+
+const state = { tab: 'certs', q: '' };
+
+const STATUS_KIND = {
+  'تجهيز مستندات': 'muted',
+  'تم التقديم': 'info',
+  'ملاحظات واستيفاءات': 'warn',
+  'معتمد للصرف': 'primary',
+  'تم الصرف جزئياً': 'warn',
+  'تم الصرف بالكامل': 'ok'
+};
+
+function itemFor(data, code, year) {
+  return (data.subsidyItems || []).find((i) => String(i.code) === String(code) && String(i.year) === String(year))
+    || (data.subsidyItems || []).find((i) => String(i.code) === String(code))
+    || null;
+}
+
+function addOneYear(dateStr) {
+  const parts = String(dateStr).slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3) return '';
+  return `${parts[0] + 1}-${String(parts[1]).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`;
+}
+
+function openCertForm(ctx, values = {}) {
+  const data = ctx.data;
+  const clients = (data.subsidyClients || []).map((c) => c.name).filter(Boolean);
+  return formModal({
+    title: values.id ? `تعديل الشهادة ${values.certNo || ''}` : 'تسجيل شهادة جمركية جديدة',
+    fields: [
+      { name: 'fileNo', label: 'رقم التسلسل' },
+      { name: 'certYear', label: 'سنة الشهادة', type: 'number' },
+      { name: 'certNo', label: 'رقم الشهادة الجمركية', required: true },
+      { name: 'certDate', label: 'تاريخ الشهادة', type: 'date' },
+      { name: 'deadlineDate', label: 'نهاية المهلة القانونية', type: 'date', help: 'اتركه فارغًا ليُحسب سنة من تاريخ الشهادة' },
+      { name: 'clientName', label: 'اسم العميل', required: true, placeholder: clients[0] || 'اسم العميل' },
+      { name: 'destCountry', label: 'بلد التصدير' },
+      { name: 'invNo', label: 'رقم الفاتورة' },
+      { name: 'invDate', label: 'تاريخ الفاتورة', type: 'date' },
+      { name: 'orderNo', label: 'رقم الطلبية' },
+      { name: 'totInvForeign', label: 'قيمة الشهادة بالعملة', type: 'number', step: '0.01' },
+      { name: 'totNetTon', label: 'كمية الشهادة (طن)', type: 'number', step: '0.001' },
+      { name: 'invQtyForeign', label: 'كمية الفاتورة (بالطن)', type: 'number', step: '0.001' },
+      { name: 'invValForeign', label: 'قيمة الفاتورة بالعملة', type: 'number', step: '0.01' },
+      { name: 'currency', label: 'نوع العملة', type: 'select', options: SUBSIDY_CURRENCIES },
+      { name: 'exchangeRate', label: 'سعر الصرف للعملة', type: 'number', step: '0.0001' },
+      { name: 'shippingType', label: 'نظام الشحن', type: 'select', options: SHIPPING_TYPES },
+      { name: 'customOffice', label: 'الجمرك', type: 'select', options: CUSTOMS_OFFICES, allowBlank: true, blankLabel: 'اختر الجمرك' },
+      { name: 'shippingPort', label: 'ميناء الشحن', type: 'select', options: PORTS, allowBlank: true, blankLabel: 'اختر الميناء' },
+      { name: 'blNo', label: 'رقم بوليصة الشحن' },
+      { name: 'blDate', label: 'تاريخ بوليصة الشحن', type: 'date' },
+      { name: 'shippingLine', label: 'الخط الملاحي' },
+      { name: 'blNetTon', label: 'كمية بوليصة الشحن الإجمالية (طن)', type: 'number', step: '0.001' },
+      { name: 'inwardNo', label: 'رقم الملف الوارد' },
+      { name: 'inwardDate', label: 'تاريخ الوارد', type: 'date' },
+      { name: 'councilFormNo', label: 'رقم استمارة المجلس التصديري' },
+      { name: 'itemCode', label: 'كود الصنف (لحساب الدعم)', placeholder: 'من دليل الأصناف' },
+      { name: 'localPercent', label: 'نسبة المكون المحلي %', type: 'number', step: '0.01' },
+      { name: 'supportPercent', label: 'نسبة دعم مجلس الوزراء %', type: 'number', step: '0.01' },
+      { name: 'status', label: 'حالة الملف', type: 'select', options: SUBSIDY_STATUS },
+      { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
+    ],
+    values: { currency: 'USD', shippingType: SHIPPING_TYPES[0], status: SUBSIDY_STATUS[0], ...values },
+    submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشهادة',
+    onSubmit: async (vals, helpers) => {
+      const dup = (data.subsidyCerts || []).find((c) => c.id !== values.id && String(c.certNo).trim() === String(vals.certNo).trim());
+      if (dup) {
+        helpers.error(`رقم الشهادة (${vals.certNo}) مسجل مسبقًا.`);
+        return true;
+      }
+      const year = vals.certYear || (vals.certDate ? String(vals.certDate).slice(0, 4) : '');
+      const directory = itemFor(data, vals.itemCode, year);
+      const localPercent = vals.localPercent || (directory ? directory.localPercent : 0);
+      const supportPercent = vals.supportPercent || (directory ? directory.supportPercent : 0);
+      const exchangeRate = parseNum(vals.exchangeRate);
+      const totEGP = parseNum(vals.totInvForeign) * exchangeRate;
+      const deadlineDate = vals.deadlineDate || (vals.certDate ? addOneYear(vals.certDate) : '');
+      const payload = {
+        ...vals,
+        certYear: year,
+        deadlineDate,
+        exchangeRate,
+        totInvEGP: Math.round(totEGP * 100) / 100,
+        diffTon: Math.round((parseNum(vals.blNetTon) - parseNum(vals.totNetTon)) * 1000) / 1000,
+        localPercent,
+        supportPercent,
+        items: [{
+          code: vals.itemCode || '',
+          netTon: parseNum(vals.totNetTon),
+          totalForeign: parseNum(vals.totInvForeign),
+          localPercent,
+          supportPercent,
+          totalEGP: Math.round(totEGP * 100) / 100,
+          supportAmount: supportAmount(totEGP, supportPercent)
+        }]
+      };
+      if (values.id) await ctx.store.update('subsidyCerts', values.id, payload);
+      else await ctx.store.insert('subsidyCerts', payload);
+      toast('تم حفظ الشهادة', 'ok');
+      ctx.refresh();
+      return false;
+    }
+  });
+}
+
+function openCollectionForm(ctx, values = {}) {
+  const data = ctx.data;
+  const certs = (data.subsidyCerts || []).map((c) => c.certNo).filter(Boolean);
+  return formModal({
+    title: values.id ? 'تعديل تحصيل' : 'تسجيل تحصيل / سداد دعم',
+    fields: [
+      { name: 'certNo', label: 'رقم الشهادة الجمركية', required: true, placeholder: certs[0] || '' },
+      { name: 'method', label: 'طريقة التحصيل / السداد', type: 'select', options: COLLECTION_METHODS },
+      { name: 'chequeNo', label: 'رقم الشيك أو إيصال التحويل/الإيداع' },
+      { name: 'bankName', label: 'اسم البنك أو جهة التحويل' },
+      { name: 'date', label: 'تاريخ التحويل / الإيداع', type: 'date' },
+      { name: 'amount', label: 'القيمة المحصلة (ج.م)', type: 'number', step: '0.01', required: true },
+      { name: 'whtTax', label: 'ضريبة أ/ت/ص (ج.م)', type: 'number', step: '0.01' },
+      { name: 'stampDuty', label: 'ضريبة الدمغة (ج.م)', type: 'number', step: '0.01' },
+      { name: 'taxDebt', label: 'مديونية مصلحة الضرائب (ج.م)', type: 'number', step: '0.01' },
+      { name: 'finExpense', label: 'مصروفات تمويلية (ج.م)', type: 'number', step: '0.01' },
+      { name: 'notes', label: 'ملاحظات إضافية', type: 'textarea', span: 'full' }
+    ],
+    values: { method: COLLECTION_METHODS[0], date: todayISO(), ...values },
+    submitLabel: 'حفظ التحصيل',
+    onSubmit: async (vals) => {
+      const breakdown = collectionBreakdown(vals);
+      const payload = { ...vals, netAmount: breakdown.netAmount };
+      if (values.id) await ctx.store.update('collections', values.id, payload);
+      else await ctx.store.insert('collections', payload);
+      toast(`تم الحفظ — صافي المحصل ${fmtEGP(breakdown.netAmount)}`, 'ok');
+      ctx.refresh();
+      return false;
+    }
+  });
+}
+
+function openTransferForm(ctx, values = {}) {
+  return formModal({
+    title: values.id ? 'تعديل تحويل عميل' : 'تسجيل تحويل من عميل',
+    fields: [
+      { name: 'clientName', label: 'اسم العميل', required: true },
+      { name: 'invoiceNos', label: 'أرقام الفواتير (مفصولة بفاصلة)', span: 'full' },
+      { name: 'certNos', label: 'أرقام الشهادات (مفصولة بفاصلة)', span: 'full' },
+      { name: 'amount', label: 'قيمة التحويل', type: 'number', step: '0.01', required: true },
+      { name: 'currency', label: 'العملة', type: 'select', options: SUBSIDY_CURRENCIES },
+      { name: 'bankName', label: 'البنك' },
+      { name: 'transferDate', label: 'تاريخ التحويل', type: 'date' },
+      { name: 'receivedDate', label: 'تاريخ استلامه', type: 'date' },
+      { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
+    ],
+    values: {
+      currency: 'USD',
+      invoiceNos: (values.invoiceNos || []).join('، '),
+      certNos: (values.certNos || []).join('، '),
+      ...values
+    },
+    submitLabel: 'حفظ التحويل',
+    onSubmit: async (vals) => {
+      const payload = {
+        ...vals,
+        invoiceNos: String(vals.invoiceNos || '').split(/[,،]/).map((s) => s.trim()).filter(Boolean),
+        certNos: String(vals.certNos || '').split(/[,،]/).map((s) => s.trim()).filter(Boolean)
+      };
+      if (values.id) await ctx.store.update('transfers', values.id, payload);
+      else await ctx.store.insert('transfers', payload);
+      toast('تم حفظ التحويل', 'ok');
+      ctx.refresh();
+      return false;
+    }
+  });
+}
+
+function openClientForm(ctx, values = {}) {
+  return formModal({
+    title: values.id ? 'تعديل عميل' : 'تسجيل عميل',
+    fields: [
+      { name: 'name', label: 'اسم العميل', required: true },
+      { name: 'country', label: 'بلد التصدير' },
+      { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
+    ],
+    values,
+    submitLabel: 'حفظ',
+    onSubmit: async (vals) => {
+      if (values.id) await ctx.store.update('subsidyClients', values.id, vals);
+      else await ctx.store.insert('subsidyClients', vals);
+      toast('تم الحفظ', 'ok');
+      ctx.refresh();
+      return false;
+    }
+  });
+}
+
+function openItemForm(ctx, values = {}) {
+  return formModal({
+    title: values.id ? 'تعديل صنف' : 'تسجيل صنف ونسب الدعم',
+    fields: [
+      { name: 'year', label: 'السنة المالية', type: 'number', required: true },
+      { name: 'code', label: 'كود الصنف', required: true },
+      { name: 'name', label: 'اسم الصنف' },
+      { name: 'localPercent', label: 'نسبة المكون المحلي %', type: 'number', step: '0.01' },
+      { name: 'supportPercent', label: 'نسبة دعم مجلس الوزراء %', type: 'number', step: '0.01' }
+    ],
+    values: { year: new Date().getFullYear(), ...values },
+    submitLabel: 'حفظ',
+    onSubmit: async (vals) => {
+      if (values.id) await ctx.store.update('subsidyItems', values.id, vals);
+      else await ctx.store.insert('subsidyItems', vals);
+      toast('تم الحفظ', 'ok');
+      ctx.refresh();
+      return false;
+    }
+  });
+}
+
+/* --------------------------------- الواجهة -------------------------------- */
+
+export default {
+  title: 'دعم الصادرات',
+  subtitle: 'الشهادات الجمركية، التحصيلات، وتحويلات العملاء',
+
+  actions() {
+    const addLabel = { certs: 'شهادة جمركية', collections: 'تحصيل', transfers: 'تحويل', data: 'عميل' }[state.tab];
+    return `<button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} ${addLabel} جديد</button>`;
+  },
+
+  onAction(action, btn, ctx) {
+    if (action !== 'add') return;
+    if (state.tab === 'certs') openCertForm(ctx);
+    else if (state.tab === 'collections') openCollectionForm(ctx);
+    else if (state.tab === 'transfers') openTransferForm(ctx);
+    else openClientForm(ctx);
+  },
+
+  render(root, ctx) {
+    const data = ctx.data;
+    const certs = data.subsidyCerts || [];
+    const collections = data.collections || [];
+    const supportTotal = certs.reduce((s, c) => s + certSupportTotal(c), 0);
+    const collectedTotal = collections.reduce((s, c) => s + collectionBreakdown(c).netAmount, 0);
+
+    root.innerHTML = `
+      <div class="grid kpi" style="margin-bottom:14px">
+        <div class="kpi-card"><div class="kpi-num">${certs.length}</div><div class="kpi-lbl">شهادات جمركية</div></div>
+        <div class="kpi-card"><div class="kpi-num">${fmtNum(supportTotal)}</div><div class="kpi-lbl">إجمالي الدعم المستحق (ج.م)</div></div>
+        <div class="kpi-card ok"><div class="kpi-num">${fmtNum(collectedTotal)}</div><div class="kpi-lbl">صافي المحصل (ج.م)</div></div>
+        <div class="kpi-card warn"><div class="kpi-num">${fmtNum(Math.max(0, supportTotal - collectedTotal))}</div><div class="kpi-lbl">المتبقي للتحصيل (ج.م)</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-body">
+          <div class="row" style="gap:6px;margin-bottom:12px">
+            ${[['certs', 'الشهادات الجمركية'], ['collections', 'التحصيلات'], ['transfers', 'تحويلات العملاء'], ['data', 'العملاء والأصناف']]
+              .map(([id, label]) => `<button class="btn ${state.tab === id ? 'btn-primary' : 'btn-ghost'} btn-sm" data-tab="${id}">${esc(label)}</button>`).join('')}
+          </div>
+          <div class="filters">
+            <div class="search-wrap">${icon('search', 16)}
+              <input id="sub-q" type="search" placeholder="بحث نصي" value="${esc(state.q)}">
+            </div>
+          </div>
+        </div>
+        <div class="card-head" style="border-top:1px solid var(--line-soft)">
+          <h2 id="sub-title"></h2><span class="hint" id="sub-hint"></span>
+        </div>
+        <div class="card-body tight" id="sub-table"></div>
+      </div>`;
+
+    const host = root.querySelector('#sub-table');
+    const titleEl = root.querySelector('#sub-title');
+    const hintEl = root.querySelector('#sub-hint');
+
+    const paint = () => {
+      if (state.tab === 'certs') {
+        titleEl.textContent = 'سجل الشهادات الجمركية ودعم الصادرات';
+        const rows = certs.filter((c) => !state.q || searchMatch([c.certNo, c.fileNo, c.clientName, c.invNo, c.blNo, c.orderNo, c.destCountry].join(' '), state.q));
+        hintEl.textContent = `${rows.length} شهادة`;
+        host.innerHTML = dataTable({
+          columns: [
+            { label: 'م', render: (r) => dash(r.fileNo) },
+            { label: 'رقم الشهادة', render: (r) => `<span class="strong">${esc(r.certNo || '—')}</span>` },
+            { label: 'التاريخ', render: (r) => esc(fmtDate(r.certDate)) },
+            { label: 'العميل', render: (r) => esc(r.clientName || '—') },
+            { label: 'بلد التصدير', render: (r) => esc(r.destCountry || '—') },
+            { label: 'البوليصة', render: (r) => dash(r.blNo) },
+            { label: 'القيمة (ج.م)', align: 'end', render: (r) => fmtNum(r.totInvEGP) },
+            { label: 'الكمية (طن)', align: 'end', render: (r) => fmtQty(r.totNetTon) },
+            {
+              label: 'نهاية المهلة', render: (r) => {
+                const d = daysUntil(r.deadlineDate);
+                return `${esc(fmtDate(r.deadlineDate))}<div class="small">${pill(fmtDays(d), daysKind(d, 30))}</div>`;
+              }
+            },
+            { label: 'الحالة', render: (r) => pill(r.status || '—', STATUS_KIND[r.status] || '') },
+            { label: 'الدعم المستحق', align: 'end', render: (r) => fmtNum(certSupportTotal(r)) },
+            { label: 'المحصل', align: 'end', render: (r) => fmtNum(collectedNetForCert(collections, r.certNo)) },
+            { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
+                <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
+                <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
+              </div>` }
+          ],
+          rows,
+          empty: 'لا توجد شهادات جمركية مسجلة'
+        });
+      } else if (state.tab === 'collections') {
+        titleEl.textContent = 'التحصيلات والخصومات';
+        const rows = collections.filter((c) => !state.q || searchMatch([c.certNo, c.chequeNo, c.bankName].join(' '), state.q));
+        hintEl.textContent = `${rows.length} تحصيل`;
+        host.innerHTML = dataTable({
+          columns: [
+            { label: 'رقم الشهادة', render: (r) => esc(r.certNo || '—') },
+            { label: 'طريقة التحصيل', render: (r) => esc(r.method || '—') },
+            { label: 'الشيك / الإيصال', render: (r) => dash(r.chequeNo) },
+            { label: 'البنك', render: (r) => esc(r.bankName || '—') },
+            { label: 'التاريخ', render: (r) => esc(fmtDate(r.date)) },
+            { label: 'القيمة', align: 'end', render: (r) => fmtNum(r.amount) },
+            { label: 'إجمالي الخصومات', align: 'end', render: (r) => fmtNum(collectionBreakdown(r).deductions) },
+            { label: 'صافي المحصل', align: 'end', render: (r) => `<span class="strong">${fmtNum(collectionBreakdown(r).netAmount)}</span>` },
+            { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
+                <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
+                <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
+              </div>` }
+          ],
+          rows,
+          empty: 'لا توجد تحصيلات مسجلة'
+        });
+      } else if (state.tab === 'transfers') {
+        titleEl.textContent = 'تحويلات العملاء';
+        const rows = (data.transfers || []).filter((t) => !state.q || searchMatch([t.clientName, (t.invoiceNos || []).join(' '), t.bankName].join(' '), state.q));
+        hintEl.textContent = `${rows.length} تحويل`;
+        host.innerHTML = dataTable({
+          columns: [
+            { label: 'العميل', render: (r) => esc(r.clientName || '—') },
+            { label: 'الفواتير', render: (r) => esc((r.invoiceNos || []).join('، ') || '—') },
+            { label: 'الشهادات', render: (r) => esc((r.certNos || []).join('، ') || '—') },
+            { label: 'القيمة', align: 'end', render: (r) => `${fmtNum(r.amount)} ${esc(r.currency || '')}` },
+            { label: 'البنك', render: (r) => esc(r.bankName || '—') },
+            { label: 'تاريخ التحويل', render: (r) => esc(fmtDate(r.transferDate)) },
+            { label: 'تاريخ الاستلام', render: (r) => esc(fmtDate(r.receivedDate)) },
+            { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
+                <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
+                <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
+              </div>` }
+          ],
+          rows,
+          empty: 'لا توجد تحويلات مسجلة'
+        });
+      } else {
+        titleEl.textContent = 'دليل العملاء والأصناف ونسب الدعم';
+        const clients = data.subsidyClients || [];
+        const items = (data.subsidyItems || []).slice().sort((a, b) => String(b.year).localeCompare(String(a.year)));
+        hintEl.textContent = `${clients.length} عميل — ${items.length} صنف`;
+        host.innerHTML = `
+          <div style="padding:14px 16px">
+            <div class="row between" style="margin-bottom:8px">
+              <h3 class="section-title" style="margin:0">العملاء</h3>
+              <button class="btn btn-ghost btn-sm" data-add="client">${icon('plus', 14)} عميل</button>
+            </div>
+            ${dataTable({
+              columns: [
+                { label: 'اسم العميل', render: (r) => `<span class="strong">${esc(r.name)}</span>` },
+                { label: 'بلد التصدير', render: (r) => esc(r.country || '—') },
+                { label: 'ملاحظات', render: (r) => esc(r.notes || '—') },
+                { label: '', align: 'end', render: (r) => `<div class="row-actions">
+                    <button class="btn btn-ghost btn-sm" data-edit-client="${esc(r.id)}">تعديل</button>
+                    <button class="btn btn-danger btn-sm" data-del-client="${esc(r.id)}">حذف</button>
+                  </div>` }
+              ],
+              rows: clients,
+              empty: 'لا يوجد عملاء'
+            })}
+            <div class="row between" style="margin:18px 0 8px">
+              <h3 class="section-title" style="margin:0">الأصناف ونسب الدعم حسب السنة المالية</h3>
+              <button class="btn btn-ghost btn-sm" data-add="item">${icon('plus', 14)} صنف</button>
+            </div>
+            ${dataTable({
+              columns: [
+                { label: 'السنة المالية', render: (r) => esc(r.year || '—') },
+                { label: 'كود الصنف', render: (r) => `<span class="strong">${esc(r.code || '—')}</span>` },
+                { label: 'اسم الصنف', render: (r) => esc(r.name || '—') },
+                { label: 'المكون المحلي %', align: 'end', render: (r) => fmtNum(r.localPercent) },
+                { label: 'نسبة الدعم %', align: 'end', render: (r) => fmtNum(r.supportPercent) },
+                { label: '', align: 'end', render: (r) => `<div class="row-actions">
+                    <button class="btn btn-ghost btn-sm" data-edit-item="${esc(r.id)}">تعديل</button>
+                    <button class="btn btn-danger btn-sm" data-del-item="${esc(r.id)}">حذف</button>
+                  </div>` }
+              ],
+              rows: items,
+              empty: 'لا توجد أصناف مسجلة'
+            })}
+          </div>`;
+      }
+    };
+
+    paint();
+
+    root.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.tab;
+        this.render(root, ctx);
+      });
+    });
+
+    const q = root.querySelector('#sub-q');
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); }, 220));
+
+    host.addEventListener('click', async (e) => {
+      const target = e.target.closest('[data-edit],[data-del],[data-edit-client],[data-del-client],[data-edit-item],[data-del-item],[data-add]');
+      if (!target) return;
+      const d = target.dataset;
+      if (d.add === 'client') return openClientForm(ctx);
+      if (d.add === 'item') return openItemForm(ctx);
+      if (d.edit) openCertForm(ctx, data.subsidyCerts.find((c) => c.id === d.edit));
+      if (d.editClient) openClientForm(ctx, data.subsidyClients.find((c) => c.id === d.editClient));
+      if (d.editItem) openItemForm(ctx, data.subsidyItems.find((c) => c.id === d.editItem));
+      if (d.del) {
+        const row = data.subsidyCerts.find((c) => c.id === d.del);
+        if (await confirmAction({ title: 'حذف شهادة', message: `سيتم حذف الشهادة ${row.certNo}.`, confirmLabel: 'حذف', danger: true })) {
+          await ctx.store.remove('subsidyCerts', row.id);
+          toast('تم الحذف', 'ok');
+          ctx.refresh();
+        }
+      }
+      if (d.delClient) {
+        const row = data.subsidyClients.find((c) => c.id === d.delClient);
+        if (await confirmAction({ title: 'حذف عميل', message: `سيتم حذف ${row.name}.`, confirmLabel: 'حذف', danger: true })) {
+          await ctx.store.remove('subsidyClients', row.id);
+          ctx.refresh();
+        }
+      }
+      if (d.delItem) {
+        const row = data.subsidyItems.find((c) => c.id === d.delItem);
+        if (await confirmAction({ title: 'حذف صنف', message: `سيتم حذف ${row.code}.`, confirmLabel: 'حذف', danger: true })) {
+          await ctx.store.remove('subsidyItems', row.id);
+          ctx.refresh();
+        }
+      }
+    });
+  }
+};

@@ -1,0 +1,356 @@
+/**
+ * سجل الشحنات — من التسجيل حتى الإفراج، ومفتاح الربط بشهادة الوارد.
+ */
+import {
+  fmtDate, fmtNum, fmtEGP, fmtQty, fmtDays, daysKind, daysUntil, docProgress,
+  fileChain, todayISO, parseNum, costTotals
+} from '../calc.js';
+import {
+  SHIPMENT_TYPES, SHIPMENT_STATUS, INCOTERMS, PORTS, CURRENCIES, DOCUMENTS
+} from '../schema.js';
+import {
+  icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast,
+  exportXLSX, searchMatch, debounce
+} from '../ui.js';
+import { openInboundForm } from './inbounds.js';
+
+const state = { q: '', status: '', type: '' };
+
+const STATUS_KIND = {
+  'قيد الشحن': 'muted',
+  'تحت التخليص': 'info',
+  'عرض رقابي': 'warn',
+  'مفرج عنها': 'ok',
+  'تم الإغلاق': 'muted'
+};
+
+function shipmentFields() {
+  return [
+    { name: 'code', label: 'رقم الشحنة', required: true, placeholder: 'SH-2026-001' },
+    { name: 'type', label: 'نوع العملية', type: 'select', options: SHIPMENT_TYPES },
+    { name: 'party', label: 'المورد / العميل', required: true },
+    { name: 'acid', label: 'رقم ACID' },
+    { name: 'bl', label: 'رقم البوليصة' },
+    { name: 'inco', label: 'شرط التسليم', type: 'select', options: INCOTERMS },
+    { name: 'port', label: 'الميناء / المنفذ', type: 'select', options: PORTS, allowBlank: true, blankLabel: 'اختر الميناء' },
+    { name: 'eta', label: 'تاريخ الوصول (ETA)', type: 'date' },
+    { name: 'free', label: 'نهاية فترة السماح', type: 'date' },
+    { name: 'status', label: 'حالة الشحنة', type: 'select', options: SHIPMENT_STATUS },
+    { name: 'broker', label: 'المخلص المسؤول' },
+    { name: 'goods', label: 'وصف البضاعة' },
+    { name: 'invoiceValue', label: 'قيمة الفاتورة', type: 'number', step: '0.01' },
+    { name: 'currency', label: 'العملة', type: 'select', options: CURRENCIES },
+    { name: 'declaration', label: 'رقم البيان الجمركي' },
+    { name: 'releaseDate', label: 'تاريخ الإفراج', type: 'date' },
+    { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
+  ];
+}
+
+function openShipmentForm(ctx, values = {}) {
+  const data = ctx.data;
+  return formModal({
+    title: values.id ? `تعديل الشحنة ${values.code || ''}` : 'تسجيل شحنة جديدة',
+    fields: shipmentFields(),
+    values: { type: SHIPMENT_TYPES[0], inco: 'FOB', currency: 'USD', status: SHIPMENT_STATUS[0], ...values },
+    submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشحنة',
+    onSubmit: async (vals, helpers) => {
+      const dup = (data.shipments || []).find((s) => s.id !== values.id && String(s.code).trim() === String(vals.code).trim());
+      if (dup) {
+        helpers.error(`رقم الشحنة (${vals.code}) مسجل مسبقًا.`);
+        return true;
+      }
+      if (values.id) {
+        await ctx.store.update('shipments', values.id, vals);
+        toast('تم حفظ التعديل', 'ok');
+      } else {
+        await ctx.store.insert('shipments', { ...vals, docs: {} });
+        toast('تم تسجيل الشحنة', 'ok');
+      }
+      ctx.refresh();
+      return false;
+    }
+  });
+}
+
+function filtered(data) {
+  return (data.shipments || []).filter((s) => {
+    if (state.status && s.status !== state.status) return false;
+    if (state.type && s.type !== state.type) return false;
+    if (state.q) {
+      const hay = [s.code, s.party, s.acid, s.bl, s.port, s.broker, s.goods, s.declaration].join(' ');
+      if (!searchMatch(hay, state.q)) return false;
+    }
+    return true;
+  }).sort((a, b) => String(a.eta || '').localeCompare(String(b.eta || '')));
+}
+
+export default {
+  title: 'الشحنات',
+  subtitle: 'سجل الشحنات من التسجيل حتى الإفراج',
+
+  actions(params, data) {
+    if (params[0]) {
+      return `<a class="btn btn-ghost btn-sm" href="#/shipments">← القائمة</a>`;
+    }
+    return `<button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
+      <button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} شحنة جديدة</button>`;
+  },
+
+  onAction(action, btn, ctx) {
+    if (action === 'add') openShipmentForm(ctx);
+    if (action === 'export') {
+      const rows = [['رقم الشحنة', 'نوع العملية', 'المورد / العميل', 'ACID', 'البوليصة', 'شرط التسليم', 'الميناء', 'الوصول', 'نهاية فترة السماح', 'الحالة', 'المخلص', 'قيمة الفاتورة', 'العملة', 'رقم البيان', 'ملاحظات']];
+      (ctx.data.shipments || []).forEach((s) => {
+        rows.push([s.code, s.type, s.party, s.acid, s.bl, s.inco, s.port, fmtDate(s.eta), fmtDate(s.free), s.status, s.broker, parseNum(s.invoiceValue), s.currency, s.declaration, s.notes]);
+      });
+      exportXLSX('الشحنات.xlsx', [{ name: 'الشحنات', rows }]);
+    }
+  },
+
+  render(root, ctx) {
+    if (ctx.params[0]) {
+      renderShipmentDetail(root, ctx, ctx.params[0]);
+      return;
+    }
+    const data = ctx.data;
+    const rows = filtered(data);
+
+    root.innerHTML = `
+      <div class="card">
+        <div class="card-body">
+          <div class="filters">
+            <div class="search-wrap">${icon('search', 16)}
+              <input id="sh-q" type="search" placeholder="ابحث برقم الشحنة أو ACID أو البوليصة أو المورد" value="${esc(state.q)}">
+            </div>
+            <select id="sh-status"><option value="">كل الحالات</option>
+              ${SHIPMENT_STATUS.map((s) => `<option value="${esc(s)}" ${state.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+            </select>
+            <select id="sh-type"><option value="">كل العمليات</option>
+              ${SHIPMENT_TYPES.map((s) => `<option value="${esc(s)}" ${state.type === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="card-head" style="border-top:1px solid var(--line-soft)">
+          <h2>سجل الشحنات</h2>
+          <span class="hint">${rows.length} شحنة</span>
+        </div>
+        <div class="card-body tight" id="sh-table"></div>
+      </div>`;
+
+    const table = root.querySelector('#sh-table');
+    table.innerHTML = dataTable({
+      columns: [
+        { label: 'رقم الشحنة', render: (r) => `<a href="#/shipments/${esc(r.id)}" class="strong">${esc(r.code || '—')}</a>` },
+        { label: 'النوع', render: (r) => esc(r.type || '—') },
+        { label: 'المورد / العميل', render: (r) => esc(r.party || '—') },
+        { label: 'ACID', render: (r) => dash(r.acid) },
+        { label: 'البوليصة', render: (r) => dash(r.bl) },
+        { label: 'الميناء', render: (r) => esc(r.port || '—') },
+        { label: 'الوصول', render: (r) => esc(fmtDate(r.eta)) },
+        {
+          label: 'نهاية السماح', render: (r) => {
+            const d = daysUntil(r.free);
+            return `${esc(fmtDate(r.free))}<div class="small">${pill(fmtDays(d), daysKind(d))}</div>`;
+          }
+        },
+        { label: 'الحالة', render: (r) => pill(r.status || '—', STATUS_KIND[r.status] || '') },
+        { label: 'المخلص', render: (r) => esc(r.broker || '—') },
+        { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
+            <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
+            <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
+          </div>` }
+      ],
+      rows,
+      empty: 'لا توجد شحنات مسجلة'
+    });
+
+    bindRowClicks(table, rows, (row) => ctx.go(`#/shipments/${row.id}`));
+    table.addEventListener('click', async (e) => {
+      const edit = e.target.closest('[data-edit]');
+      const del = e.target.closest('[data-del]');
+      if (edit) {
+        e.stopPropagation();
+        openShipmentForm(ctx, data.shipments.find((s) => s.id === edit.dataset.edit));
+      }
+      if (del) {
+        e.stopPropagation();
+        const row = data.shipments.find((s) => s.id === del.dataset.del);
+        if (await confirmAction({ title: 'حذف شحنة', message: `سيتم حذف الشحنة ${row.code}. شهادات الوارد المرتبطة بها لن تُحذف.`, confirmLabel: 'حذف', danger: true })) {
+          await ctx.store.remove('shipments', row.id);
+          toast('تم الحذف', 'ok');
+          ctx.refresh();
+        }
+      }
+    });
+
+    const q = root.querySelector('#sh-q');
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); this.render(root, ctx); }, 220));
+    root.querySelector('#sh-status').addEventListener('change', (e) => { state.status = e.target.value; this.render(root, ctx); });
+    root.querySelector('#sh-type').addEventListener('change', (e) => { state.type = e.target.value; this.render(root, ctx); });
+  }
+};
+
+/* ------------------------------- شاشة التفاصيل ---------------------------- */
+
+function renderShipmentDetail(root, ctx, id) {
+  const data = ctx.data;
+  const shipment = (data.shipments || []).find((s) => s.id === id);
+  if (!shipment) {
+    root.innerHTML = `<div class="card"><div class="card-body">الشحنة غير موجودة. <a href="#/shipments">رجوع</a></div></div>`;
+    return;
+  }
+  const chain = fileChain(data, id);
+  const docs = docProgress(shipment);
+  const freeDays = daysUntil(shipment.free);
+  const linkedInbounds = (data.inbounds || []).filter((i) => i.shipmentId === id);
+
+  const chainRows = [];
+  (chain ? chain.inbounds : []).forEach((s) => {
+    chainRows.push({
+      step: 'شهادة وارد',
+      ref: s.inbound.certNo,
+      detail: `${fmtQty(s.qty)} طن — ${s.inbound.materialName || ''}`,
+      amount: `${fmtNum(s.remainingTax)} ج.م ضمان معلق`,
+      href: `#/inbounds/${s.inbound.id}`
+    });
+  });
+  (chain ? chain.outbounds : []).forEach((o) => {
+    chainRows.push({
+      step: 'شهادة صادر / تسوية',
+      ref: o.certNo,
+      detail: `${fmtQty(o.allocations.reduce((s, a) => s + parseNum(a.totalUsed), 0))} طن مخصومة`,
+      amount: `${fmtNum(o.refund)} ج.م مستردة`,
+      href: '#/outbounds'
+    });
+  });
+  (chain ? chain.certs : []).forEach((c) => {
+    chainRows.push({
+      step: 'شهادة جمركية / دعم',
+      ref: c.cert.certNo,
+      detail: `${c.cert.clientName || ''} — ${c.cert.status || ''}`,
+      amount: `${fmtNum(c.collected)} ج.م محصل`,
+      href: '#/subsidy'
+    });
+  });
+
+  root.innerHTML = `
+    <div class="row between" style="margin-bottom:12px">
+      <a class="btn btn-ghost btn-sm" href="#/shipments">← رجوع للشحنات</a>
+      <div class="row">
+        <button class="btn btn-ghost btn-sm" data-act="edit">${icon('edit', 16)} تعديل</button>
+        ${linkedInbounds.length
+          ? `<a class="btn btn-soft btn-sm" href="#/inbounds/${esc(linkedInbounds[0].id)}">${icon('link', 16)} شهادة الوارد</a>`
+          : `<button class="btn btn-soft btn-sm" data-act="to-inbound">${icon('inbound', 16)} حوّلها إلى شهادة وارد</button>`}
+        <button class="btn btn-ghost btn-sm" data-act="print">${icon('print', 16)} طباعة</button>
+        <button class="btn btn-danger btn-sm" data-act="del">${icon('trash', 16)} حذف</button>
+      </div>
+    </div>
+
+    <div class="grid kpi" style="margin-bottom:14px">
+      <div class="kpi-card"><div class="kpi-num">${esc(shipment.status || '—')}</div><div class="kpi-lbl">حالة الشحنة</div><div class="kpi-sub">${esc(shipment.type || '')}</div></div>
+      <div class="kpi-card ${freeDays !== null && freeDays <= 7 ? 'danger' : ''}"><div class="kpi-num">${freeDays === null ? '—' : fmtDays(freeDays)}</div><div class="kpi-lbl">المتبقي على نهاية فترة السماح</div><div class="kpi-sub">${esc(fmtDate(shipment.free))}</div></div>
+      <div class="kpi-card"><div class="kpi-num">${docs.done}/${docs.total}</div><div class="kpi-lbl">مستندات مكتملة</div><div class="kpi-sub">${docs.complete ? 'الملف كامل' : 'ناقص مستندات'}</div></div>
+      <div class="kpi-card"><div class="kpi-num">${fmtNum(chain ? chain.costs.total : 0)}</div><div class="kpi-lbl">إجمالي التكاليف الفعلية</div><div class="kpi-sub">${chain && chain.costs.count ? `${chain.costs.count} سجل عهدة` : 'لا توجد عهدة مسجلة'}</div></div>
+    </div>
+
+    <div class="grid two">
+      <div class="card">
+        <div class="card-head"><h2>بيانات الشحنة</h2></div>
+        <div class="card-body">
+          <dl class="dl">
+            <div><dt>رقم الشحنة</dt><dd>${dash(shipment.code)}</dd></div>
+            <div><dt>نوع العملية</dt><dd>${dash(shipment.type)}</dd></div>
+            <div><dt>المورد / العميل</dt><dd>${dash(shipment.party)}</dd></div>
+            <div><dt>رقم ACID</dt><dd>${dash(shipment.acid)}</dd></div>
+            <div><dt>رقم البوليصة</dt><dd>${dash(shipment.bl)}</dd></div>
+            <div><dt>شرط التسليم</dt><dd>${dash(shipment.inco)}</dd></div>
+            <div><dt>الميناء / المنفذ</dt><dd>${dash(shipment.port)}</dd></div>
+            <div><dt>تاريخ الوصول (ETA)</dt><dd>${esc(fmtDate(shipment.eta))}</dd></div>
+            <div><dt>نهاية فترة السماح</dt><dd>${esc(fmtDate(shipment.free))}</dd></div>
+            <div><dt>المخلص المسؤول</dt><dd>${dash(shipment.broker)}</dd></div>
+            <div><dt>وصف البضاعة</dt><dd>${dash(shipment.goods)}</dd></div>
+            <div><dt>قيمة الفاتورة</dt><dd>${fmtNum(shipment.invoiceValue)} ${esc(shipment.currency || '')}</dd></div>
+            <div><dt>رقم البيان الجمركي</dt><dd>${dash(shipment.declaration)}</dd></div>
+            <div><dt>تاريخ الإفراج</dt><dd>${esc(fmtDate(shipment.releaseDate))}</dd></div>
+          </dl>
+          ${shipment.notes ? `<div class="divider"></div><p class="small muted">${esc(shipment.notes)}</p>` : ''}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>المستندات</h2><span class="hint">${docs.done} من ${docs.total}</span></div>
+        <div class="card-body">
+          ${DOCUMENTS.map((docName) => `
+            <label class="check-row" style="padding:7px 0;border-bottom:1px dashed var(--line-soft)">
+              <input type="checkbox" data-doc="${esc(docName)}" ${shipment.docs && shipment.docs[docName] ? 'checked' : ''}>
+              <span>${esc(docName)}</span>
+            </label>`).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>سلسلة الملف</h2>
+        <span class="hint">الشحنة ← شهادة الوارد ← التسوية ← الدعم</span>
+      </div>
+      <div class="card-body tight">
+        ${chainRows.length ? dataTable({
+          columns: [
+            { label: 'المرحلة', render: (r) => pill(r.step, 'primary') },
+            { label: 'المرجع', render: (r) => `<a href="${esc(r.href)}" class="strong">${esc(r.ref || '—')}</a>` },
+            { label: 'التفاصيل', render: (r) => esc(r.detail) },
+            { label: 'القيمة', align: 'end', render: (r) => esc(r.amount) }
+          ],
+          rows: chainRows,
+          empty: ''
+        }) : `<div class="empty"><div class="empty-icon">${icon('link', 30)}</div>
+            <h3>لسه مفيش شهادة وارد مرتبطة</h3>
+            <p class="muted small">لما الشحنة تخلص تخليص، حوّلها لشهادة وارد بنفس رقم ACID أو البوليصة، وهي اللي التسوية والصادر بيخصموا منها.</p>
+            <button class="btn btn-primary btn-sm" data-act="to-inbound">${icon('inbound', 16)} حوّلها إلى شهادة وارد</button></div>`}
+      </div>
+    </div>
+  `;
+
+  root.querySelectorAll('[data-doc]').forEach((cb) => {
+    cb.addEventListener('change', async () => {
+      const docsObj = { ...(shipment.docs || {}), [cb.dataset.doc]: cb.checked };
+      await ctx.store.update('shipments', shipment.id, { docs: docsObj });
+      ctx.refresh();
+    });
+  });
+
+  root.addEventListener('click', async (e) => {
+    const act = e.target.closest('[data-act]');
+    if (!act) return;
+    const action = act.dataset.act;
+    if (action === 'edit') openShipmentForm(ctx, shipment);
+    if (action === 'print') window.print();
+    if (action === 'del') {
+      if (await confirmAction({ title: 'حذف شحنة', message: `سيتم حذف الشحنة ${shipment.code}.`, confirmLabel: 'حذف', danger: true })) {
+        await ctx.store.remove('shipments', shipment.id);
+        toast('تم الحذف', 'ok');
+        ctx.go('#/shipments');
+      }
+    }
+    if (action === 'to-inbound') {
+      openInboundForm(ctx, {
+        certNo: shipment.acid || shipment.bl || shipment.code,
+        year: new Date().getFullYear(),
+        releaseDate: shipment.releaseDate || todayISO(),
+        supplierName: shipment.party,
+        materialName: shipment.goods,
+        productType: shipment.goods,
+        customsOffice: shipment.port ? `جمرك ${shipment.port}` : '',
+        shipmentId: shipment.id,
+        bl: shipment.bl,
+        acid: shipment.acid
+      }, {
+        onSaved: async (created) => {
+          await ctx.store.update('shipments', shipment.id, { inboundId: created.id });
+          ctx.refresh();
+        }
+      });
+    }
+  });
+}
