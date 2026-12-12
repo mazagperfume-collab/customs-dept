@@ -2,6 +2,7 @@
  * الهيكل العام: التنقل، المسارات، وشريط الصفحة.
  */
 import { openStore } from './store.js';
+import { GitHubSync } from './sync.js';
 import { APP } from './schema.js';
 import { icon, esc, toast } from './ui.js';
 import dashboard from './views/dashboard.js';
@@ -35,7 +36,58 @@ const NAV = [
 const MOBILE_NAV = ['dashboard', 'shipments', 'inbounds', 'outbounds'];
 
 let store = null;
+let sync = null;
 let current = { view: 'dashboard', params: [] };
+
+/**
+ * يربط كتابات المخزن بطابور المزامنة: كل إضافة أو تعديل أو حذف يُسجَّل
+ * ليُرفع كملف مستقل. لا يعمل شيء من هذا إن لم تكن المزامنة مرتبطة.
+ */
+function instrumentStore(target, engine) {
+  const wrapInsert = target.insert.bind(target);
+  target.insert = async (coll, values) => {
+    const row = await wrapInsert(coll, values);
+    engine.enqueuePut(coll, row);
+    return row;
+  };
+  const wrapInsertMany = target.insertMany.bind(target);
+  target.insertMany = async (coll, rows) => {
+    const created = await wrapInsertMany(coll, rows);
+    (created || []).forEach((row) => engine.enqueuePut(coll, row));
+    return created;
+  };
+  const wrapUpdate = target.update.bind(target);
+  target.update = async (coll, id, patch) => {
+    const row = await wrapUpdate(coll, id, patch);
+    if (row) engine.enqueuePut(coll, row);
+    return row;
+  };
+  const wrapRemove = target.remove.bind(target);
+  target.remove = async (coll, id) => {
+    const res = await wrapRemove(coll, id);
+    engine.enqueueDelete(coll, id);
+    return res;
+  };
+  const wrapReplace = target.replaceCollection.bind(target);
+  target.replaceCollection = async (coll, rows) => {
+    const prev = new Map((target.state[coll] || []).map((row) => [row.id, JSON.stringify(row)]));
+    const res = await wrapReplace(coll, rows);
+    if (!engine.applying) {
+      rows.forEach((row) => {
+        if (row && row.id && prev.get(row.id) !== JSON.stringify(row)) engine.enqueuePut(coll, row);
+      });
+    }
+    return res;
+  };
+  const wrapSettings = target.setSettings.bind(target);
+  target.setSettings = async (patch) => {
+    const res = await wrapSettings(patch);
+    target.state.settings.updatedAt = new Date().toISOString();
+    await target.persist();
+    engine.enqueuePut('settings', { ...target.state.settings, id: 'main' });
+    return res;
+  };
+}
 
 function parseHash() {
   const hash = window.location.hash.replace(/^#\/?/, '');
@@ -103,6 +155,7 @@ function renderShell() {
 function ctx() {
   return {
     store,
+    sync,
     data: store.state,
     params: current.params,
     go,
@@ -180,10 +233,31 @@ function bindShell() {
   window.addEventListener('hashchange', render);
 }
 
+function paintSyncStatus(status) {
+  const host = document.getElementById('sync-status');
+  if (!host) return;
+  const last = status.lastSync ? new Date(status.lastSync).toLocaleString('ar-EG') : '—';
+  const note = status.error || status.progress || '—';
+  const dd = host.querySelectorAll('dd');
+  if (dd.length >= 4) {
+    dd[0].textContent = status.configured ? (status.syncing ? 'جارٍ المزامنة…' : 'مرتبطة') : 'غير مرتبطة';
+    dd[1].textContent = last;
+    dd[2].textContent = String(status.pending);
+    dd[3].textContent = note;
+  }
+}
+
 async function boot() {
   store = await openStore();
+  sync = new GitHubSync({
+    store,
+    onStatus: (status) => paintSyncStatus(status),
+    onApplied: () => render()
+  });
+  instrumentStore(store, sync);
   bindShell();
   render();
+  if (sync.configured) sync.startAuto();
   if (store.saveError) toast(store.saveError, 'err');
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

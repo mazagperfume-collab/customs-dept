@@ -1,0 +1,519 @@
+/**
+ * مزامنة بين الأجهزة عبر مستودع GitHub خاص — ملف JSON لكل سجل.
+ *
+ * الفكرة: كل سجل يُكتب في ملف مستقل داخل مستودع خاص على حساب المستخدم،
+ * فجهازان لا يستطيعان أن يطمس أحدهما سجل الآخر. القراءة الأولى تستخدم
+ * git trees مرة واحدة لمعرفة الملفات وتنزّل المتغيّر فقط بعدها.
+ *
+ * المزامنة اختيارية تمامًا: بدون توكن يظل البرنامج يعمل على التخزين المحلي.
+ * التوكن يُحفظ على الجهاز فقط (localStorage منفصل) ولا يدخل في البيانات
+ * ولا في النسخ الاحتياطية ولا في أي مستودع.
+ */
+
+const CFG_KEY = 'customs_sync_cfg_v1';
+const QUEUE_KEY = 'customs_sync_queue_v1';
+const INDEX_KEY = 'customs_sync_index_v1';
+const META_KEY = 'customs_sync_meta_v1';
+
+const API = 'https://api.github.com';
+const WRITE_GAP_MS = 1150; // ~52 كتابة في الدقيقة، أقل من حد GitHub
+
+/* ------------------------------- التهيئة -------------------------------- */
+
+export function getSyncConfig() {
+  try {
+    const raw = localStorage.getItem(CFG_KEY);
+    if (!raw) return null;
+    const cfg = JSON.parse(raw);
+    if (!cfg || !cfg.token || !cfg.owner || !cfg.repo) return null;
+    return { branch: 'main', ...cfg };
+  } catch (err) {
+    return null;
+  }
+}
+
+export function saveSyncConfig(cfg) {
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+}
+
+export function clearSyncConfig() {
+  localStorage.removeItem(CFG_KEY);
+  localStorage.removeItem(QUEUE_KEY);
+  localStorage.removeItem(INDEX_KEY);
+  localStorage.removeItem(META_KEY);
+}
+
+export function maskToken(token) {
+  if (!token) return '';
+  return token.length <= 8 ? '••••' : `${token.slice(0, 4)}••••${token.slice(-4)}`;
+}
+
+/* -------------------------------- أدوات --------------------------------- */
+
+function b64encode(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin);
+}
+
+function b64decode(b64) {
+  const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+function readJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (err) {
+    return fallback;
+  }
+}
+
+function writeJSON(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (err) { /* المخزن ممتلئ */ }
+}
+
+function pathOf(coll, id) {
+  return `data/${coll}/${id}.json`;
+}
+
+function parsePath(path) {
+  const m = /^data\/([^/]+)\/(.+)\.json$/.exec(path);
+  return m ? { coll: m[1], id: m[2] } : null;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ------------------------------- المحرك --------------------------------- */
+
+export class GitHubSync {
+  constructor({ store, onStatus = null, onApplied = null } = {}) {
+    this.store = store;
+    this.onStatus = onStatus;
+    this.onApplied = onApplied;
+    this.applying = false;
+    this.syncing = false;
+    this.queue = readJSON(QUEUE_KEY, []);
+    this.index = readJSON(INDEX_KEY, {});
+    this.meta = readJSON(META_KEY, { lastSync: '', error: '', progress: '' });
+    this.timer = null;
+    this.retryTimer = null;
+  }
+
+  get cfg() { return getSyncConfig(); }
+  get configured() { return Boolean(this.cfg); }
+
+  status() {
+    return {
+      configured: this.configured,
+      syncing: this.syncing,
+      pending: this.queue.length,
+      lastSync: this.meta.lastSync || '',
+      error: this.meta.error || '',
+      progress: this.meta.progress || ''
+    };
+  }
+
+  report(patch = {}) {
+    Object.assign(this.meta, patch);
+    writeJSON(META_KEY, this.meta);
+    if (this.onStatus) this.onStatus(this.status());
+  }
+
+  saveQueue() {
+    writeJSON(QUEUE_KEY, this.queue);
+    if (this.onStatus) this.onStatus(this.status());
+  }
+
+  saveIndex() { writeJSON(INDEX_KEY, this.index); }
+
+  /* ----------------------------- طابور الكتابة ---------------------------- */
+
+  enqueuePut(coll, record) {
+    if (this.applying || !record || !record.id) return;
+    const path = pathOf(coll, record.id);
+    this.queue = this.queue.filter((op) => op.path !== path);
+    this.queue.push({ op: 'put', path, coll, id: record.id, updatedAt: record.updatedAt || new Date().toISOString() });
+    this.saveQueue();
+  }
+
+  enqueueDelete(coll, id) {
+    if (this.applying) return;
+    const path = pathOf(coll, id);
+    this.queue = this.queue.filter((op) => op.path !== path);
+    this.queue.push({ op: 'del', path, coll, id });
+    this.saveQueue();
+  }
+
+  hasPending(path) {
+    return this.queue.some((op) => op.path === path);
+  }
+
+  /* -------------------------------- الشبكة -------------------------------- */
+
+  async api(pathname, options = {}) {
+    const cfg = this.cfg;
+    if (!cfg) throw new Error('لم يتم ربط المزامنة بعد');
+    const res = await fetch(`${API}${pathname}`, {
+      cache: 'no-store',
+      ...options,
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {})
+      }
+    });
+    return res;
+  }
+
+  async verify(cfg) {
+    const res = await fetch(`${API}/repos/${cfg.owner}/${cfg.repo}`, {
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json' }
+    });
+    if (res.status === 401) throw new Error('التوكن غير صالح أو منتهي.');
+    if (res.status === 404) throw new Error('المستودع غير موجود أو التوكن لا يملك صلاحية الوصول إليه.');
+    if (!res.ok) throw new Error(`تعذر الوصول إلى GitHub (${res.status}).`);
+    const repo = await res.json();
+    if (!repo.private) throw new Error('المستودع ليس خاصًا — البيانات لن تُرفع إلى مستودع عام.');
+    return repo;
+  }
+
+  async listTree() {
+    const cfg = this.cfg;
+    // كسر الكاش: GitHub يسمح بتخزين ردود الـ API لدقيقة، وقد يعطي قائمة قديمة
+    const res = await this.api(`/repos/${cfg.owner}/${cfg.repo}/git/trees/${encodeURIComponent(cfg.branch)}?recursive=1&t=${Date.now()}`);
+    if (res.status === 404 || res.status === 409) return { files: {}, empty: true };
+    if (!res.ok) throw new Error(`تعذر قراءة قائمة الملفات (${res.status}).`);
+    const body = await res.json();
+    const files = {};
+    (body.tree || []).forEach((node) => {
+      if (node.type === 'blob' && parsePath(node.path)) files[node.path] = node.sha;
+    });
+    return { files, empty: !(body.tree || []).length };
+  }
+
+  async readBlob(sha) {
+    const cfg = this.cfg;
+    const res = await this.api(`/repos/${cfg.owner}/${cfg.repo}/git/blobs/${sha}`);
+    if (!res.ok) throw new Error(`تعذر تنزيل ملف (${res.status}).`);
+    const body = await res.json();
+    return b64decode(body.content || '');
+  }
+
+  async readFile(path) {
+    const cfg = this.cfg;
+    const res = await this.api(`/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURI(path)}?ref=${encodeURIComponent(cfg.branch)}`);
+    if (!res.ok) return null;
+    const body = await res.json();
+    return { sha: body.sha, text: b64decode(body.content || '') };
+  }
+
+  async writeFile(path, text, sha, message) {
+    const cfg = this.cfg;
+    const res = await this.api(`/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURI(path)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ message: message || `تحديث ${path}`, content: b64encode(text), branch: cfg.branch, ...(sha ? { sha } : {}) })
+    });
+    if (res.ok) {
+      const body = await res.json();
+      return { ok: true, sha: body.content && body.content.sha };
+    }
+    return { ok: false, status: res.status };
+  }
+
+  async deleteFile(path, sha, message) {
+    const cfg = this.cfg;
+    const res = await this.api(`/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURI(path)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ message: message || `حذف ${path}`, sha, branch: cfg.branch })
+    });
+    if (res.ok) return { ok: true };
+    return { ok: false, status: res.status };
+  }
+
+  /* --------------------------------- الرفع -------------------------------- */
+
+  async pushQueue(onProgress = null) {
+    if (!this.configured) return;
+    while (this.queue.length) {
+      const op = this.queue[0];
+      const record = op.op === 'put' ? this.findLocal(op.coll, op.id) : null;
+      if (op.op === 'put' && !record) {
+        this.queue.shift();
+        this.saveQueue();
+        continue;
+      }
+      const started = Date.now();
+      let result;
+      if (op.op === 'put') {
+        result = await this.writeFile(op.path, JSON.stringify(record, null, 1), this.index[op.path], `تحديث ${op.coll}/${op.id}`);
+      } else {
+        const sha = this.index[op.path];
+        if (!sha) {
+          this.queue.shift();
+          this.saveQueue();
+          continue;
+        }
+        result = await this.deleteFile(op.path, sha, `حذف ${op.coll}/${op.id}`);
+      }
+
+      if (result.ok) {
+        if (op.op === 'put') this.index[op.path] = result.sha;
+        else delete this.index[op.path];
+        this.saveIndex();
+        this.queue.shift();
+        this.saveQueue();
+        if (onProgress) onProgress(this.queue.length);
+      } else if (result.status === 409 || result.status === 422) {
+        // تغيّر الملف على الجهاز الآخر بين القراءة والكتابة: الأحدث يفوز
+        const remote = await this.readFile(op.path);
+        if (remote) {
+          const remoteRec = safeParse(remote.text);
+          this.index[op.path] = remote.sha;
+          this.saveIndex();
+          const localTime = String(record && record.updatedAt || '');
+          const remoteTime = String(remoteRec && remoteRec.updatedAt || '');
+          if (op.op === 'del') {
+            // الملف تغيّر بعد أن حذفناه محليًا: نحذفه بالـ sha الجديد
+            const again = await this.deleteFile(op.path, remote.sha, `حذف ${op.coll}/${op.id}`);
+            if (again.ok) { delete this.index[op.path]; this.saveIndex(); this.queue.shift(); this.saveQueue(); }
+            else throw new Error(`تعذر حذف ${op.path}`);
+          } else if (remoteTime >= localTime) {
+            // نسخة الجهاز الآخر أحدث: نأخذها ونترك تعديلنا (يمكن استرجاعه من تاريخ المستودع)
+            this.applyRemote(op.coll, op.id, remoteRec);
+            this.queue.shift();
+            this.saveQueue();
+          } else {
+            const retry = await this.writeFile(op.path, JSON.stringify(record, null, 1), remote.sha, `تحديث ${op.coll}/${op.id}`);
+            if (!retry.ok) throw new Error(`تعذر رفع ${op.path}`);
+            this.index[op.path] = retry.sha;
+            this.saveIndex();
+            this.queue.shift();
+            this.saveQueue();
+          }
+        } else {
+          // الملف لم يعد موجودًا: نرفعه من جديد بدون sha
+          const retry = await this.writeFile(op.path, JSON.stringify(record, null, 1), null, `تحديث ${op.coll}/${op.id}`);
+          if (!retry.ok) throw new Error(`تعذر رفع ${op.path}`);
+          this.index[op.path] = retry.sha;
+          this.saveIndex();
+          this.queue.shift();
+          this.saveQueue();
+        }
+      } else if (result.status === 401 || result.status === 403) {
+        throw new Error('رفض GitHub الكتابة — راجع صلاحية التوكن.');
+      } else {
+        throw new Error(`تعذر رفع ${op.path} (${result.status}).`);
+      }
+
+      const wait = WRITE_GAP_MS - (Date.now() - started);
+      if (wait > 0) await sleep(wait);
+    }
+  }
+
+  /* -------------------------------- التنزيل ------------------------------- */
+
+  async pull() {
+    const { files } = await this.listTree();
+    const changed = Object.keys(files).filter((path) => this.index[path] !== files[path]);
+    const removed = Object.keys(this.index).filter((path) => !files[path]);
+    let applied = 0;
+    const failed = [];
+
+    // تنزيل المتغيّر فقط، 6 في المرة
+    const concurrency = 6;
+    for (let i = 0; i < changed.length; i += concurrency) {
+      const slice = changed.slice(i, i + concurrency);
+      const texts = await Promise.all(slice.map(async (path) => {
+        try { return { path, text: await this.readBlob(files[path]) }; } catch (err) { return { path, text: null }; }
+      }));
+      texts.forEach(({ path, text }) => {
+        if (!text) { failed.push(path); return; }
+        const target = parsePath(path);
+        const rec = safeParse(text);
+        if (!target || !rec) return;
+        if (this.hasPending(path)) return; // تعديل محلي لم يُرفع بعد
+        if (this.applyRemote(target.coll, target.id, rec)) applied += 1;
+        this.index[path] = files[path];
+      });
+      this.report({ progress: `تنزيل ${Math.min(i + concurrency, changed.length)} من ${changed.length}` });
+    }
+
+    removed.forEach((path) => {
+      const target = parsePath(path);
+      if (!target) { delete this.index[path]; return; }
+      if (this.hasPending(path)) return;
+      if (this.removeLocal(target.coll, target.id)) applied += 1;
+      delete this.index[path];
+    });
+
+    this.saveIndex();
+    this.lastPull = { changed: changed.length, applied, failed };
+    if (failed.length) this.report({ error: `تعذر تنزيل ${failed.length} ملف من المستودع` });
+    if (applied) {
+      await this.afterApply();
+      if (this.onApplied) this.onApplied(applied);
+    }
+    return applied;
+  }
+
+  findLocal(coll, id) {
+    if (coll === 'settings') return this.store.state.settings;
+    return (this.store.state[coll] || []).find((row) => row.id === id) || null;
+  }
+
+  applyRemote(coll, id, rec) {
+    this.applying = true;
+    try {
+      if (coll === 'settings') {
+        this.store.state.settings = { ...this.store.state.settings, ...rec };
+        return true;
+      }
+      const list = this.store.state[coll];
+      if (!Array.isArray(list)) return false;
+      const idx = list.findIndex((row) => row.id === id);
+      if (idx === -1) {
+        list.push(rec);
+        return true;
+      }
+      if (JSON.stringify(list[idx]) === JSON.stringify(rec)) return false;
+      list[idx] = rec;
+      return true;
+    } finally {
+      this.applying = false;
+    }
+  }
+
+  removeLocal(coll, id) {
+    this.applying = true;
+    try {
+      const list = this.store.state[coll];
+      if (!Array.isArray(list)) return false;
+      const next = list.filter((row) => row.id !== id);
+      if (next.length === list.length) return false;
+      this.store.state[coll] = next;
+      return true;
+    } finally {
+      this.applying = false;
+    }
+  }
+
+  /** بعد تطبيق تغييرات من الأجهزة الأخرى: إعادة حساب التسويات وحفظ الحالة. */
+  async afterApply() {
+    try {
+      const { recalcFIFO } = await import('./calc.js');
+      const before = JSON.stringify((this.store.state.outbounds || []).map((o) => o.allocations));
+      const recalculated = recalcFIFO(this.store.state);
+      const after = JSON.stringify(recalculated.outbounds.map((o) => o.allocations));
+      if (before !== after) {
+        this.applying = true;
+        this.store.state.outbounds = recalculated.outbounds;
+        this.applying = false;
+      }
+      await this.store.persist();
+    } catch (err) {
+      console.warn('تعذر إعادة الحساب بعد المزامنة', err);
+    }
+  }
+
+  /* -------------------------------- الدورة -------------------------------- */
+
+  async syncNow() {
+    if (!this.configured || this.syncing) return this.status();
+    this.syncing = true;
+    this.report({ error: '', progress: 'جارٍ المزامنة…' });
+    try {
+      await this.pushQueue((left) => this.report({ progress: `باقي ${left} تغيير للرفع…` }));
+      await this.pull();
+      this.report({ lastSync: new Date().toISOString(), progress: '' });
+      this.meta.error = '';
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'تعذر إتمام المزامنة';
+      this.report({ error: msg, progress: '' });
+      this.scheduleRetry();
+    } finally {
+      this.syncing = false;
+      this.report({});
+    }
+    return this.status();
+  }
+
+  scheduleRetry() {
+    if (this.retryTimer) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (this.configured && navigator.onLine) this.syncNow();
+    }, 30000);
+  }
+
+  /** أول ربط: تحقّق من المستودع ثم ارفع ما على الجهاز ونزّل ما عليه. */
+  async connect(cfg) {
+    await this.verify(cfg);
+    saveSyncConfig(cfg);
+    this.index = {};
+    this.saveIndex();
+    this.seedQueueFromLocal();
+    const status = await this.syncNow();
+    return status;
+  }
+
+  /** يضع كل السجلات المحلية في الطابور (يُستخدم عند أول ربط أو عند إعادة الربط). */
+  seedQueueFromLocal() {
+    const seen = new Set();
+    Object.keys(this.store.state).forEach((coll) => {
+      const list = this.store.state[coll];
+      if (!Array.isArray(list)) return;
+      list.forEach((row) => {
+        if (!row || !row.id) return;
+        const path = pathOf(coll, row.id);
+        if (seen.has(path)) return;
+        seen.add(path);
+        this.queue.push({ op: 'put', path, coll, id: row.id, updatedAt: row.updatedAt || '' });
+      });
+    });
+    const settings = this.store.state.settings;
+    if (settings) this.queue.push({ op: 'put', path: pathOf('settings', 'main'), coll: 'settings', id: 'main' });
+    this.saveQueue();
+  }
+
+  startAuto({ intervalMs = 60000 } = {}) {
+    this.stopAuto();
+    if (!this.configured) return;
+    this.timer = setInterval(() => {
+      if (navigator.onLine && !this.syncing) this.syncNow();
+    }, intervalMs);
+    window.addEventListener('online', this.onOnline = () => this.syncNow());
+    document.addEventListener('visibilitychange', this.onVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) this.syncNow();
+    });
+    setTimeout(() => this.syncNow(), 1500);
+  }
+
+  stopAuto() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (this.onOnline) window.removeEventListener('online', this.onOnline);
+    if (this.onVisible) document.removeEventListener('visibilitychange', this.onVisible);
+  }
+
+  disconnect() {
+    this.stopAuto();
+    clearSyncConfig();
+    this.queue = [];
+    this.index = {};
+    this.meta = { lastSync: '', error: '', progress: '' };
+    if (this.onStatus) this.onStatus(this.status());
+  }
+}
+
+function safeParse(text) {
+  try { return JSON.parse(text); } catch (err) { return null; }
+}

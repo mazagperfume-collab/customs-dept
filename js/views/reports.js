@@ -3,7 +3,7 @@
  */
 import {
   inboundStats, costTotals, fmtDate, fmtNum, fmtQty, fmtEGP, fmtDays, parseNum,
-  certSupportTotal, collectedNetForCert, overview, addMonthsISO
+  certSupportTotal, collectedNetForCert, overview, addMonthsISO, collectionBreakdown, daysUntil
 } from '../calc.js';
 import { GUARANTEE_LABELS } from '../schema.js';
 import { icon, esc, printHTML, exportXLSX, toast } from '../ui.js';
@@ -350,23 +350,166 @@ export function buildReport(type, data, opts = {}) {
   }
 
   if (type === 'comprehensive') {
-    const rows = (data.subsidyCerts || []).filter((c) => !year || String(c.certYear) === year);
+    // التقرير الشامل لدعم الصادرات — بنفس شكل صفحته القديمة: بطاقات أرقام،
+    // ملخص التحصيلات، الرقابة الزمنية، ثم جدولا الحالة والعملاء.
+    const certs = (data.subsidyCerts || []).filter((c) => !year || String(c.certYear) === year);
+    const cols = (data.collections || []).filter((c) => !year || String(c.date || '').slice(0, 4) === year);
+    const egpOf = (c) => parseNum(c.totInvEGP) || parseNum(c.totInvForeign) * parseNum(c.exchangeRate);
+
+    const totalCertsVal = certs.reduce((a, c) => a + egpOf(c), 0);
+    const totalSupport = certs.reduce((a, c) => a + certSupportTotal(c), 0);
+    const totalTon = certs.reduce((a, c) => a + parseNum(c.totNetTon), 0);
+
+    const colSummary = cols.reduce((acc, col) => {
+      const b = collectionBreakdown(col);
+      acc.gross += b.amount;
+      acc.wht += parseNum(col.whtTax);
+      acc.stamp += parseNum(col.stampDuty);
+      acc.debt += parseNum(col.taxDebt);
+      acc.fin += parseNum(col.finExpense);
+      acc.deductions += b.deductions;
+      acc.net += b.netAmount;
+      return acc;
+    }, { gross: 0, wht: 0, stamp: 0, debt: 0, fin: 0, deductions: 0, net: 0 });
+
+    const pendingAmount = Math.max(0, totalSupport - colSummary.net);
+    const collectionRate = totalSupport > 0 ? ((colSummary.net / totalSupport) * 100).toFixed(1) : '0.0';
+    const supportToExportRate = totalCertsVal > 0 ? ((totalSupport / totalCertsVal) * 100).toFixed(2) : '0.00';
+
+    const statuses = ['تجهيز مستندات', 'تم التقديم', 'ملاحظات واستيفاءات', 'معتمد للصرف', 'تم الصرف جزئياً', 'تم الصرف بالكامل'];
+    const statusRows = statuses.map((st) => {
+      const list = certs.filter((c) => (c.status || 'تجهيز مستندات') === st);
+      return [
+        st,
+        String(list.length),
+        `${certs.length > 0 ? ((list.length / certs.length) * 100).toFixed(1) : '0.0'}%`,
+        `${hisMoney(list.reduce((a, c) => a + egpOf(c), 0))} ج.م`,
+        `${hisMoney(list.reduce((a, c) => a + certSupportTotal(c), 0))} ج.م`
+      ];
+    });
+
+    let expiredCount = 0;
+    let warningCount = 0;
+    certs.forEach((c) => {
+      const d = daysUntil(c.deadlineDate);
+      if (d === null) return;
+      if (d < 0) expiredCount += 1;
+      else if (d <= 30) warningCount += 1;
+    });
+
+    const clientMap = new Map();
+    certs.forEach((c) => {
+      const key = c.clientName || 'غير محدد';
+      if (!clientMap.has(key)) clientMap.set(key, { name: key, country: c.destCountry || '-', certs: 0, val: 0, sup: 0 });
+      const e = clientMap.get(key);
+      e.certs += 1;
+      e.val += egpOf(c);
+      e.sup += certSupportTotal(c);
+    });
+    const topClients = [...clientMap.values()].sort((a, b) => b.val - a.val).slice(0, 5)
+      .map((cl) => [cl.name, cl.country, String(cl.certs), `${hisMoney(cl.val)} ج.م`, `${hisMoney(cl.sup)} ج.م`]);
+
+    const card = (label, value, color) => `<div style="flex:1 1 150px;border:1px solid #d9e2ec;border-radius:8px;padding:8px 10px;background:#fbfcfe">
+        <div style="font-size:9px;color:#5b6b7c;margin-bottom:3px">${esc(label)}</div>
+        <div style="font-size:14px;font-weight:700;color:${color}">${esc(value)}</div>
+      </div>`;
+
+    const tableOf = (title, headers, rows, numFrom = 1) => `
+      <h4 style="font-size:12px;font-weight:700;margin:14px 0 6px">${esc(title)}</h4>
+      <table class="data">
+        <thead><tr>${headers.map((h, i) => `<th class="${i >= numFrom ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.length
+          ? rows.map((r) => `<tr>${r.map((c, i) => `<td class="${i >= numFrom ? 'num' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')
+          : `<tr><td colspan="${headers.length}" style="text-align:center">لا توجد بيانات</td></tr>`}</tbody>
+      </table>`;
+
+    const body = `
+      <div style="border-bottom:2px solid #12395c;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
+        <div>
+          <h3 style="font-size:17px;font-weight:700;color:#12395c;margin-bottom:3px">التقرير الشامل لدعم الصادرات${year ? ` — سنة ${esc(year)}` : ' — كل السنوات'}</h3>
+          <p style="font-size:11px;color:#475569">${esc(base.org)} — ${esc(base.dept)}</p>
+        </div>
+        <div style="font-size:11px;color:#334155;text-align:start">
+          <div>تاريخ إصدار التقرير: <b>${esc(base.date)}</b></div>
+          <div>إجمالي الكميات المصدرة: <b>${fmtQty(totalTon)} طن</b></div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        ${card('عدد الشهادات الجمركية', String(certs.length), '#12395c')}
+        ${card('إجمالي قيمة الشهادات (الفواتير)', `${hisMoney(totalCertsVal)} ج.م`, '#0284c7')}
+        ${card('الدعم المستحق', `${hisMoney(totalSupport)} ج.م`, '#15803d')}
+        ${card('صافي المتحصلات والإيداعات الفعلية', `${hisMoney(colSummary.net)} ج.م`, '#2563eb')}
+        ${card('الرصيد المالي المعلق', `${hisMoney(pendingAmount)} ج.م`, '#b45309')}
+        ${card('نسبة التحصيل / الدعم للصادرات', `${collectionRate}% (${supportToExportRate}%)`, '#12395c')}
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+        <div style="flex:1 1 260px;border:1px solid #d9e2ec;border-radius:8px;padding:9px 11px;background:#f8fafc;font-size:10px">
+          <div style="font-weight:700;color:#12395c;margin-bottom:6px">ملخص المتحصلات والخصومات المالية</div>
+          <div>إجمالي القيمة المحصلة قبل الخصم: <b>${hisMoney(colSummary.gross)} ج.م</b></div>
+          <div style="color:#a9202d;margin-top:3px">إجمالي الخصومات والمصروفات: <b>${hisMoney(colSummary.deductions)} ج.م</b></div>
+          <div style="color:#475569;margin-top:3px;line-height:1.7">
+            ضريبة أ/ت/ص: <b>${hisMoney(colSummary.wht)} ج.م</b> |
+            ضريبة الدمغة: <b>${hisMoney(colSummary.stamp)} ج.م</b><br>
+            مديونية مصلحة الضرائب: <b>${hisMoney(colSummary.debt)} ج.م</b> |
+            مصروفات تمويلية: <b>${hisMoney(colSummary.fin)} ج.م</b>
+          </div>
+          <div style="margin-top:6px;padding-top:6px;border-top:1px dashed #cbd5e1;color:#2563eb;font-weight:700">
+            صافي المتحصلات الفعلية: ${hisMoney(colSummary.net)} ج.م
+          </div>
+        </div>
+        <div style="flex:1 1 260px;border:1px solid #fcd34d;border-radius:8px;padding:9px 11px;background:#fffbeb;font-size:10px">
+          <div style="font-weight:700;color:#b45309;margin-bottom:6px">الرقابة الزمنية والقرارات المقترحة</div>
+          <div>شهادات قريبة من انتهاء المهلة (≤ 30 يوم): <b style="color:#b45309">${warningCount} شهادة</b></div>
+          <div style="margin-top:3px">شهادات منتهية المهلة القانونية: <b style="color:#a9202d">${expiredCount} شهادة</b></div>
+          <ul style="margin:8px 16px 0 0;line-height:1.8;color:#334155">
+            <li>تسريع استكمال مستندات الشهادات تحت التجهيز ومتابعة الصرف للرصيد المعلق (${hisMoney(pendingAmount)} ج.م).</li>
+            <li>مراجعة تسويات الخصومات الضريبية والتمويلية مطابقةً لكشوف الحساب البنكية.</li>
+            <li>إعطاء أولوية قصوى للشهادات القريبة من انتهاء المهلة القانونية لتفادي أي تأخير.</li>
+          </ul>
+        </div>
+      </div>
+
+      ${tableOf('موقف الشهادات حسب الحالة',
+        ['حالة الملف', 'عدد الشهادات', 'النسبة من الإجمالي', 'قيمة الفواتير (ج.م)', 'الدعم المستحق (ج.م)'],
+        statusRows)}
+
+      ${tableOf('أبرز العملاء من حيث قيمة الصادرات',
+        ['اسم العميل', 'بلد التصدير', 'عدد الشهادات', 'إجمالي الصادرات (ج.م)', 'الدعم المستحق (ج.م)'],
+        topClients)}
+
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:22px;padding-top:10px;border-top:1px solid #cbd5e1;font-size:10.5px;font-weight:700">
+        <div>يُعتمد / رئيس مجلس الإدارة<br><span style="color:#94a3b8;font-weight:400">........................................</span></div>
+        <div>إعداد ومتابعة: ${esc((data.settings || {}).preparedBy || '')}<br><span style="color:#475569;font-weight:400">${esc((data.settings || {}).preparedRole || '')}</span></div>
+      </div>`;
+
     return {
       ...base,
       title: 'التقرير الشامل لدعم الصادرات',
-      headers: ['رقم الشهادة', 'التاريخ', 'العميل', 'بلد التصدير', 'الكمية (طن)', 'القيمة (ج.م)', 'عدد الأصناف',
-        'الدعم المستحق', 'المحصل', 'المتبقي', 'نسبة التحصيل', 'نهاية المهلة', 'الحالة'],
-      rows: rows.map((c) => {
-        const support = certSupportTotal(c);
-        const collected = collectedNetForCert(data.collections, c.certNo);
-        return [c.certNo, fmtDate(c.certDate), c.clientName, c.destCountry, fmtQty(c.totNetTon), fmtNum(c.totInvEGP),
-          String((c.items || []).length), fmtNum(support), fmtNum(collected), fmtNum(Math.max(0, support - collected)),
-          support > 0 ? `${Math.round((collected / support) * 100)}%` : '—', fmtDate(c.deadlineDate), c.status];
-      }),
-      totals: [['الإجماليات', '', '', '', fmtQty(rows.reduce((a, c) => a + parseNum(c.totNetTon), 0)),
-        fmtNum(rows.reduce((a, c) => a + parseNum(c.totInvEGP), 0)), '',
-        fmtNum(rows.reduce((a, c) => a + certSupportTotal(c), 0)),
-        fmtNum(rows.reduce((a, c) => a + collectedNetForCert(data.collections, c.certNo), 0)), '', '', '', '']]
+      headers: ['حالة الملف', 'عدد الشهادات', 'النسبة من الإجمالي', 'قيمة الفواتير (ج.م)', 'الدعم المستحق (ج.م)'],
+      rows: statusRows,
+      totals: [],
+      customBody: body,
+      sheets: [
+        { name: 'الأرقام', rows: [
+          ['البند', 'القيمة'],
+          ['عدد الشهادات الجمركية', certs.length],
+          ['إجمالي قيمة الشهادات (ج.م)', Math.round(totalCertsVal * 1000) / 1000],
+          ['إجمالي الكميات المصدرة (طن)', Math.round(totalTon * 1000) / 1000],
+          ['الدعم المستحق (ج.م)', Math.round(totalSupport * 1000) / 1000],
+          ['إجمالي المحصل قبل الخصم (ج.م)', colSummary.gross],
+          ['إجمالي الخصومات (ج.م)', colSummary.deductions],
+          ['صافي المتحصلات (ج.م)', colSummary.net],
+          ['الرصيد المالي المعلق (ج.م)', Math.round(pendingAmount * 1000) / 1000],
+          ['نسبة التحصيل %', collectionRate],
+          ['نسبة الدعم للصادرات %', supportToExportRate],
+          ['شهادات قريبة من انتهاء المهلة', warningCount],
+          ['شهادات منتهية المهلة', expiredCount]
+        ] },
+        { name: 'حسب الحالة', rows: [['حالة الملف', 'عدد الشهادات', 'النسبة من الإجمالي', 'قيمة الفواتير (ج.م)', 'الدعم المستحق (ج.م)'], ...statusRows] },
+        { name: 'أبرز العملاء', rows: [['اسم العميل', 'بلد التصدير', 'عدد الشهادات', 'إجمالي الصادرات (ج.م)', 'الدعم المستحق (ج.م)'], ...topClients] }
+      ]
     };
   }
 
@@ -409,6 +552,7 @@ function summaryBlock(report) {
 }
 
 function reportTable(report) {
+  if (report.customBody) return `<div class="board-report">${report.customBody}</div>`;
   const dense = report.headers.length > 20 ? ' dense' : '';
   return `${summaryBlock(report)}` + `
     <div class="table-wrap">
@@ -427,6 +571,9 @@ function reportTable(report) {
 }
 
 export function reportDocument(report) {
+  if (report.customBody) {
+    return `<div class="print-doc">${report.customBody}</div>`;
+  }
   return `
     <div class="print-doc">
       <header class="print-head">
@@ -460,15 +607,18 @@ export default {
     const data = ctx.data;
     const report = buildReport(state.type, data, { year: state.year, org: data.settings.org, dept: data.settings.dept });
     if (action === 'print') {
-      if (!report.rows.length) {
+      if (!report.rows.length && !report.customBody) {
         toast('لا توجد بيانات في هذا التقرير', 'err');
         return;
       }
       printHTML(reportDocument(report), report.title);
     }
     if (action === 'excel') {
-      const rows = [[report.title], [`السنة: ${report.year}`], [], report.headers, ...report.rows, ...(report.totals || [])];
-      exportXLSX(`${report.title}.xlsx`, [{ name: 'تقرير', rows }]);
+      const sheets = report.sheets || [{
+        name: 'تقرير',
+        rows: [[report.title], [`السنة: ${report.year}`], [], report.headers, ...report.rows, ...(report.totals || [])]
+      }];
+      exportXLSX(`${report.title}.xlsx`, sheets);
     }
   },
 

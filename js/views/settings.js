@@ -2,6 +2,7 @@
  * الإعدادات: بيانات الجهة، النسخ الاحتياطي والاستعادة، واستيراد النسخ القديمة.
  */
 import { APP, COLLECTIONS, CURRENCIES } from '../schema.js';
+import { getSyncConfig, saveSyncConfig, maskToken } from '../sync.js';
 import { detectLegacy, legacyToState, readLegacyFromBrowser } from '../store.js';
 import { recalcFIFO, fmtNum } from '../calc.js';
 import {
@@ -88,6 +89,8 @@ export default {
   render(root, ctx) {
     const data = ctx.data;
     const s = data.settings;
+    const syncCfg = getSyncConfig();
+    const syncStatus = ctx.sync ? ctx.sync.status() : { pending: 0, lastSync: '', error: '', progress: '' };
     const rows = counts(data);
     const total = rows.reduce((a, r) => a + r.count, 0);
     const legacyFound = readLegacyFromBrowser();
@@ -125,6 +128,38 @@ export default {
               <div>البيانات محفوظة على هذا المتصفح على هذا الجهاز. نزّل نسخة احتياطية بانتظام، واستوردها على الجهاز الآخر.</div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>المزامنة بين الأجهزة</h2>
+          <span class="hint" id="sync-state">${syncCfg ? 'مرتبطة' : 'غير مرتبطة — البرنامج يعمل على هذا الجهاز فقط'}</span>
+        </div>
+        <div class="card-body">
+          <div class="notice" style="margin-bottom:12px">${icon('alert')}
+            <div>المزامنة ترفع كل سجل كملف مستقل إلى مستودع GitHub <b>خاص</b> على حسابك، فيقرأ الجهاز الآخر نفس البيانات ولا يطمس سجل أحد. التوكن يُحفظ على هذا الجهاز فقط، ولا يدخل في البيانات ولا في النسخ الاحتياطية.</div>
+          </div>
+          <div class="form-grid">
+            <div class="field"><label>حساب GitHub</label><input id="sync-owner" value="${esc(syncCfg ? syncCfg.owner : 'mazagperfume-collab')}" placeholder="mazagperfume-collab"></div>
+            <div class="field"><label>اسم المستودع</label><input id="sync-repo" value="${esc(syncCfg ? syncCfg.repo : 'customs-dept-data')}" placeholder="customs-dept-data"></div>
+            <div class="field"><label>الفرع</label><input id="sync-branch" value="${esc(syncCfg ? syncCfg.branch : 'main')}" placeholder="main"></div>
+            <div class="field"><label>التوكن (Personal access token)</label>
+              <input id="sync-token" type="password" autocomplete="off" placeholder="${syncCfg ? `محفوظ: ${esc(maskToken(syncCfg.token))} — اكتب توكنًا جديدًا لتغييره` : 'ghp_…'}">
+            </div>
+          </div>
+          <div class="row" style="margin-top:10px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" id="sync-connect">${icon('link', 16)} ${syncCfg ? 'تحديث الربط ومزامنة' : 'ربط ومزامنة'}</button>
+            <button class="btn btn-ghost btn-sm" id="sync-now" ${syncCfg ? '' : 'disabled'}>${icon('download', 16)} مزامنة الآن</button>
+            ${syncCfg ? `<button class="btn btn-danger btn-sm" id="sync-off">${icon('close', 16)} فصل المزامنة</button>` : ''}
+          </div>
+          <div class="divider"></div>
+          <dl class="dl" id="sync-status">
+            <div><dt>حالة الاتصال</dt><dd>${syncCfg ? 'مرتبطة' : 'غير مرتبطة'}</dd></div>
+            <div><dt>آخر مزامنة</dt><dd>${syncCfg && syncStatus.lastSync ? esc(new Date(syncStatus.lastSync).toLocaleString('ar-EG')) : '—'}</dd></div>
+            <div><dt>تغييرات في انتظار الرفع</dt><dd>${fmtNum(syncStatus.pending, 0)}</dd></div>
+            <div><dt>آخر رسالة</dt><dd>${esc(syncStatus.error || syncStatus.progress || '—')}</dd></div>
+          </dl>
         </div>
       </div>
 
@@ -265,10 +300,62 @@ export default {
       });
     });
 
+    const syncConnect = root.querySelector('#sync-connect');
+    if (syncConnect) {
+      syncConnect.addEventListener('click', async () => {
+        if (!ctx.sync) { toast('المزامنة غير متاحة في هذه النسخة', 'err'); return; }
+        const owner = root.querySelector('#sync-owner').value.trim();
+        const repo = root.querySelector('#sync-repo').value.trim();
+        const branch = root.querySelector('#sync-branch').value.trim() || 'main';
+        const typed = root.querySelector('#sync-token').value.trim();
+        const token = typed || (syncCfg ? syncCfg.token : '');
+        if (!owner || !repo || !token) { toast('اكتب الحساب والمستودع والتوكن أولًا', 'err'); return; }
+        syncConnect.disabled = true;
+        syncConnect.textContent = 'جارٍ التحقق…';
+        try {
+          const status = await ctx.sync.connect({ owner, repo, branch, token });
+          ctx.sync.startAuto();
+          toast(status.pending ? `تم الربط — باقي ${status.pending} تغيير للرفع` : 'تم الربط والمزامنة', 'ok');
+          ctx.refresh();
+        } catch (err) {
+          toast(err.message || 'تعذر الربط', 'err');
+          syncConnect.disabled = false;
+          syncConnect.textContent = 'ربط ومزامنة';
+        }
+      });
+    }
+    const syncNowBtn = root.querySelector('#sync-now');
+    if (syncNowBtn) {
+      syncNowBtn.addEventListener('click', async () => {
+        if (!ctx.sync) return;
+        syncNowBtn.disabled = true;
+        const st = await ctx.sync.syncNow();
+        toast(st.error ? st.error : 'تمت المزامنة', st.error ? 'err' : 'ok');
+        ctx.refresh();
+      });
+    }
+    const syncOff = root.querySelector('#sync-off');
+    if (syncOff) {
+      syncOff.addEventListener('click', async () => {
+        const ok = await confirmAction({
+          title: 'فصل المزامنة',
+          message: 'سيتوقف هذا الجهاز عن المزامنة، وتبقى البيانات عليه كما هي. يمكنك إعادة الربط في أي وقت بنفس التوكن.',
+          confirmLabel: 'فصل',
+          danger: true
+        });
+        if (!ok) return;
+        if (ctx.sync) ctx.sync.disconnect();
+        toast('تم فصل المزامنة', 'ok');
+        ctx.refresh();
+      });
+    }
+
     root.querySelector('#btn-clear').addEventListener('click', async () => {
       const ok = await confirmAction({
         title: 'تصفير كل البيانات',
-        message: 'سيتم حذف كل السجلات من هذا الجهاز نهائيًا. تأكد أنك نزّلت نسخة احتياطية.',
+        message: syncCfg
+          ? 'سيتم حذف كل السجلات من هذا الجهاز فقط. المزامنة مفعّلة، فستعود البيانات من المستودع عند أول مزامنة.'
+          : 'سيتم حذف كل السجلات من هذا الجهاز نهائيًا. تأكد أنك نزّلت نسخة احتياطية.',
         confirmLabel: 'حذف كل البيانات',
         danger: true
       });
