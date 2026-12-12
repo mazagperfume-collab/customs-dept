@@ -327,6 +327,18 @@ export function readSheetFile(file) {
   });
 }
 
+/** يقرأ أول ورقة في ملف Excel/CSV ككائنات مفتاحها عناوين الأعمدة. */
+export async function readSheetObjects(file) {
+  const rows = await readSheetFile(file);
+  if (!rows.length) return [];
+  const headers = rows[0].map((h) => String(h || '').trim());
+  return rows.slice(1).map((r) => {
+    const obj = {};
+    headers.forEach((h, i) => { if (h) obj[h] = r[i] === undefined ? '' : r[i]; });
+    return obj;
+  }).filter((o) => Object.values(o).some((v) => String(v).trim() !== ''));
+}
+
 export function readJSONFile(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -339,6 +351,62 @@ export function readJSONFile(file) {
       }
     };
     reader.readAsText(file);
+  });
+}
+
+/* ------------------------------ استيراد Excel ----------------------------- */
+
+/**
+ * نافذة استيراد موحّدة.
+ * mapRow(obj) ترجع سجلًا أو null. onImport(records) تنفّذ الحفظ.
+ */
+export function importModal({ title, help, mapRow, onImport }) {
+  const modal = openModal({
+    title,
+    body: `
+      <div class="notice" style="margin-bottom:12px">${icon('alert')}<div>${esc(help)}</div></div>
+      <div class="field"><label>ملف Excel أو CSV</label><input id="imp-file" type="file" accept=".xlsx,.xls,.csv"></div>
+      <div id="imp-preview" style="margin-top:12px" class="small muted">لم يتم اختيار ملف بعد.</div>`,
+    footer: `<button class="btn btn-primary" data-run disabled>استيراد</button>
+             <button class="btn btn-ghost" data-close>إلغاء</button>`
+  });
+
+  let records = [];
+  const runBtn = modal.root.querySelector('[data-run]');
+  const preview = modal.root.querySelector('#imp-preview');
+
+  modal.root.querySelector('#imp-file').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    preview.textContent = 'جارٍ القراءة…';
+    try {
+      const objects = await readSheetObjects(file);
+      records = objects.map(mapRow).filter(Boolean);
+      if (!records.length) {
+        preview.innerHTML = `<span style="color:#a9202d">لم أتعرف على أي صف صالح. تأكد أن الصف الأول يحتوي عناوين الأعمدة.</span>`;
+        runBtn.disabled = true;
+        return;
+      }
+      const headers = Object.keys(objects[0]).slice(0, 8).join(' | ');
+      preview.innerHTML = `تم التعرف على <b>${records.length}</b> صفًا صالحًا من ${objects.length}.
+        <div class="muted" style="margin-top:6px">الأعمدة: ${esc(headers)}</div>`;
+      runBtn.disabled = false;
+    } catch (err) {
+      preview.innerHTML = `<span style="color:#a9202d">${esc(err.message || 'تعذر قراءة الملف')}</span>`;
+      runBtn.disabled = true;
+    }
+  });
+
+  runBtn.addEventListener('click', async () => {
+    if (!records.length) return;
+    runBtn.disabled = true;
+    try {
+      await onImport(records);
+      modal.close();
+    } catch (err) {
+      preview.innerHTML = `<span style="color:#a9202d">${esc(err.message || 'تعذر الاستيراد')}</span>`;
+      runBtn.disabled = false;
+    }
   });
 }
 

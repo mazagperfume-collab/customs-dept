@@ -428,3 +428,20 @@ body.is-printing #modal-root { display: none; }
 .alert-item .alert-meta { display: block; }
 .modal .form-grid { gap: 10px; }
 .tabbar a span { line-height: 1.2; }
+
+/* ---------- تحسينات القراءة ---------- */
+.brand-text strong { white-space: nowrap; font-size: 14px; }
+.brand-text span { white-space: nowrap; font-size: 10.5px; }
+.kpi-card .kpi-num { font-size: 21px; line-height: 1.25; }
+.kpi-card .kpi-sub { font-size: 10.5px; line-height: 1.55; color: #5b6b7c; }
+.kpi-card .kpi-lbl { font-size: 11px; }
+table.data td.num, table.data th.num { white-space: nowrap; }
+table.data td .small { line-height: 1.4; }
+.filters select { min-width: 0; }
+.card-head h2 { white-space: nowrap; }
+
+@media (max-width: 639px) {
+  .appbar-actions .btn-ghost { display: none; }
+  .appbar-title h1 { font-size: 16px; }
+  .kpi-card .kpi-num { font-size: 19px; }
+}

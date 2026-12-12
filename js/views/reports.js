@@ -9,12 +9,16 @@ import { GUARANTEE_LABELS } from '../schema.js';
 import { icon, esc, printHTML, exportXLSX, toast } from '../ui.js';
 
 const REPORTS = [
+  { id: 'master', label: 'التقرير الشامل الموحد' },
   { id: 'shipments', label: 'تقرير سجل الشحنات' },
   { id: 'inbounds', label: 'تقرير الوارد والضمانات والمهل' },
   { id: 'settlement', label: 'تقرير التسوية (FIFO)' },
   { id: 'boms', label: 'تقرير معادلات التصنيع والهالك' },
-  { id: 'subsidy', label: 'تقرير سجل الشهادات ودعم الصادرات' },
-  { id: 'master', label: 'التقرير الشامل الموحد' }
+  { id: 'cert_register', label: 'سجل الشهادات الجمركية الإجمالي' },
+  { id: 'status_position', label: 'موقف التجهيز والتقديم والتحصيل' },
+  { id: 'year_compare', label: 'مقارنة سنوية بين السنوات المالية' },
+  { id: 'reconciliation', label: 'كشف المطابقة والرقابة المالية' },
+  { id: 'subsidy', label: 'تقرير سجل الشهادات ودعم الصادرات' }
 ];
 
 const state = { type: 'master', year: '' };
@@ -118,6 +122,77 @@ export function buildReport(type, data, opts = {}) {
         fmtNum(rows.reduce((a, c) => a + parseNum(c.totInvEGP), 0)),
         fmtQty(rows.reduce((a, c) => a + parseNum(c.totNetTon), 0)),
         fmtNum(rows.reduce((a, c) => a + certSupportTotal(c), 0)),
+        fmtNum(rows.reduce((a, c) => a + collectedNetForCert(data.collections, c.certNo), 0)), '', '', '']]
+    };
+  }
+
+  if (type === 'cert_register') {
+    const rows = (data.subsidyCerts || []).filter((c) => !year || String(c.certYear) === year);
+    return {
+      ...base,
+      title: 'سجل الشهادات الجمركية الإجمالي',
+      headers: ['رقم التسلسل', 'رقم الشهادة', 'التاريخ', 'نهاية المهلة', 'العميل', 'بلد التصدير', 'رقم الفاتورة', 'رقم الطلبية', 'العملة', 'سعر الصرف', 'القيمة (ج.م)', 'الكمية (طن)', 'نظام الشحن', 'البوليصة', 'رقم الملف الوارد', 'استمارة المجلس', 'الحالة'],
+      rows: rows.map((c) => [c.fileNo, c.certNo, fmtDate(c.certDate), fmtDate(c.deadlineDate), c.clientName, c.destCountry,
+        c.invNo, c.orderNo, c.currency, fmtNum(c.exchangeRate), fmtNum(c.totInvEGP), fmtQty(c.totNetTon),
+        c.shippingType, c.blNo, c.inwardNo, c.councilFormNo, c.status]),
+      totals: [['الإجماليات', '', '', '', '', '', '', '', '', '', fmtNum(rows.reduce((a, c) => a + parseNum(c.totInvEGP), 0)),
+        fmtQty(rows.reduce((a, c) => a + parseNum(c.totNetTon), 0)), '', '', '', '', '']]
+    };
+  }
+
+  if (type === 'status_position') {
+    const rows = (data.subsidyCerts || []).filter((c) => !year || String(c.certYear) === year);
+    const statuses = [...new Set(rows.map((c) => c.status || 'غير محدد'))];
+    return {
+      ...base,
+      title: 'موقف التجهيز والتقديم والتحصيل',
+      headers: ['حالة الملف', 'عدد الشهادات', 'إجمالي القيمة (ج.م)', 'الدعم المستحق', 'المحصل', 'نسبة التحصيل %'],
+      rows: statuses.map((st) => {
+        const list = rows.filter((c) => (c.status || 'غير محدد') === st);
+        const support = list.reduce((a, c) => a + certSupportTotal(c), 0);
+        const collected = list.reduce((a, c) => a + collectedNetForCert(data.collections, c.certNo), 0);
+        return [st, String(list.length), fmtNum(list.reduce((a, c) => a + parseNum(c.totInvEGP), 0)),
+          fmtNum(support), fmtNum(collected), support > 0 ? `${Math.round((collected / support) * 100)}%` : '—'];
+      }),
+      totals: [['الإجمالي', String(rows.length), fmtNum(rows.reduce((a, c) => a + parseNum(c.totInvEGP), 0)),
+        fmtNum(rows.reduce((a, c) => a + certSupportTotal(c), 0)),
+        fmtNum(rows.reduce((a, c) => a + collectedNetForCert(data.collections, c.certNo), 0)), '']]
+    };
+  }
+
+  if (type === 'year_compare') {
+    const years = [...new Set((data.subsidyCerts || []).map((c) => String(c.certYear || '')))]
+      .filter(Boolean).sort();
+    return {
+      ...base,
+      title: 'مقارنة سنوية بين السنوات المالية',
+      headers: ['السنة المالية', 'عدد الشهادات', 'القيمة (ج.م)', 'الكمية (طن)', 'الدعم المستحق', 'المحصل', 'نسبة التحصيل %'],
+      rows: years.map((y) => {
+        const list = (data.subsidyCerts || []).filter((c) => String(c.certYear) === y);
+        const support = list.reduce((a, c) => a + certSupportTotal(c), 0);
+        const collected = list.reduce((a, c) => a + collectedNetForCert(data.collections, c.certNo), 0);
+        return [y, String(list.length), fmtNum(list.reduce((a, c) => a + parseNum(c.totInvEGP), 0)),
+          fmtQty(list.reduce((a, c) => a + parseNum(c.totNetTon), 0)), fmtNum(support), fmtNum(collected),
+          support > 0 ? `${Math.round((collected / support) * 100)}%` : '—'];
+      }),
+      totals: []
+    };
+  }
+
+  if (type === 'reconciliation') {
+    const rows = (data.subsidyCerts || []).filter((c) => !year || String(c.certYear) === year);
+    return {
+      ...base,
+      title: 'كشف المطابقة والرقابة المالية',
+      headers: ['رقم الشهادة', 'التاريخ', 'العميل', 'الدعم المستحق', 'المحصل', 'الفرق', 'حالة المطابقة', 'حالة الملف'],
+      rows: rows.map((c) => {
+        const support = certSupportTotal(c);
+        const collected = collectedNetForCert(data.collections, c.certNo);
+        const diff = Math.round((support - collected) * 100) / 100;
+        return [c.certNo, fmtDate(c.certDate), c.clientName, fmtNum(support), fmtNum(collected), fmtNum(diff),
+          Math.abs(diff) < 1 ? 'مطابق' : diff > 0 ? 'غير محصل بالكامل' : 'محصل بزيادة', c.status];
+      }),
+      totals: [['الإجماليات', '', '', fmtNum(rows.reduce((a, c) => a + certSupportTotal(c), 0)),
         fmtNum(rows.reduce((a, c) => a + collectedNetForCert(data.collections, c.certNo), 0)), '', '', '']]
     };
   }

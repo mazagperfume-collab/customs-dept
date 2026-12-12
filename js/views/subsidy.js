@@ -10,7 +10,7 @@ import {
   SUBSIDY_STATUS, SHIPPING_TYPES, COLLECTION_METHODS, SUBSIDY_CURRENCIES, CUSTOMS_OFFICES, PORTS
 } from '../schema.js';
 import {
-  icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce
+  icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce, importModal
 } from '../ui.js';
 
 const state = { tab: 'certs', q: '' };
@@ -235,10 +235,74 @@ export default {
 
   actions() {
     const addLabel = { certs: 'شهادة جمركية', collections: 'تحصيل', transfers: 'تحويل', data: 'عميل' }[state.tab];
-    return `<button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} ${addLabel} جديد</button>`;
+    const importBtn = state.tab === 'certs'
+      ? `<button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>`
+      : '';
+    return `${importBtn}<button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} ${addLabel} جديد</button>`;
   },
 
   onAction(action, btn, ctx) {
+    if (action === 'import' && state.tab === 'certs') {
+      const pick = (o, keys) => {
+        for (const k of keys) {
+          const hit = Object.keys(o).find((h) => h.replace(/\s+/g, ' ').trim() === k);
+          if (hit && String(o[hit]).trim() !== '') return String(o[hit]).trim();
+        }
+        return '';
+      };
+      importModal({
+        title: 'استيراد شهادات جمركية من Excel',
+        help: 'الأعمدة: رقم التسلسل، رقم الشهادة، تاريخ الشهادة، نهاية المهلة، العميل، بلد التصدير، رقم الفاتورة، القيمة، الكمية، العملة، سعر الصرف، الحالة.',
+        mapRow: (o) => {
+          const certNo = pick(o, ['رقم الشهادة', 'رقم الشهادة الجمركية', 'certNo']);
+          if (!certNo) return null;
+          const certDate = pick(o, ['تاريخ الشهادة', 'certDate']);
+          const totForeign = parseNum(pick(o, ['قيمة الشهادة بالعملة', 'القيمة', 'totInvForeign']));
+          const rate = parseNum(pick(o, ['سعر الصرف', 'exchangeRate']));
+          const supportPct = parseNum(pick(o, ['نسبة دعم مجلس الوزراء %', 'نسبة الدعم %', 'supportPercent']));
+          const totEGP = parseNum(pick(o, ['القيمة (ج.م)', 'قيمة الشهادة بالمصري', 'totInvEGP'])) || totForeign * rate;
+          return {
+            fileNo: pick(o, ['رقم التسلسل', 'م', 'fileNo']),
+            certYear: pick(o, ['السنة', 'سنة الشهادة', 'certYear']) || (certDate ? certDate.slice(0, 4) : ''),
+            certNo,
+            certDate,
+            deadlineDate: pick(o, ['نهاية المهلة القانونية', 'نهاية المهلة', 'deadlineDate']),
+            clientName: pick(o, ['العميل', 'اسم العميل', 'clientName']),
+            destCountry: pick(o, ['بلد التصدير', 'destCountry']),
+            invNo: pick(o, ['رقم الفاتورة', 'invNo']),
+            orderNo: pick(o, ['رقم الطلبية', 'orderNo']),
+            totInvForeign: totForeign,
+            totNetTon: parseNum(pick(o, ['الكمية (طن)', 'كمية الشهادة (طن)', 'totNetTon'])),
+            currency: pick(o, ['العملة', 'نوع العملة', 'currency']) || 'USD',
+            exchangeRate: rate,
+            totInvEGP: Math.round(totEGP * 100) / 100,
+            shippingType: pick(o, ['نظام الشحن', 'shippingType']),
+            customOffice: pick(o, ['الجمرك', 'customOffice']),
+            shippingPort: pick(o, ['ميناء الشحن', 'shippingPort']),
+            blNo: pick(o, ['رقم بوليصة الشحن', 'البوليصة', 'blNo']),
+            inwardNo: pick(o, ['رقم الملف الوارد', 'inwardNo']),
+            councilFormNo: pick(o, ['رقم استمارة المجلس التصديري', 'استمارة المجلس', 'councilFormNo']),
+            status: pick(o, ['الحالة', 'حالة الملف', 'status']),
+            supportPercent: supportPct,
+            items: [{
+              code: pick(o, ['كود الصنف', 'itemCode']),
+              netTon: parseNum(pick(o, ['الكمية (طن)', 'totNetTon'])),
+              totalForeign: totForeign,
+              localPercent: parseNum(pick(o, ['نسبة المكون المحلي %', 'localPercent'])),
+              supportPercent: supportPct,
+              totalEGP: Math.round(totEGP * 100) / 100,
+              supportAmount: supportAmount(totEGP, supportPct)
+            }]
+          };
+        },
+        onImport: async (records) => {
+          await ctx.store.insertMany('subsidyCerts', records);
+          toast(`تم استيراد ${records.length} شهادة جمركية`, 'ok');
+          ctx.refresh();
+        }
+      });
+      return;
+    }
     if (action !== 'add') return;
     if (state.tab === 'certs') openCertForm(ctx);
     else if (state.tab === 'collections') openCollectionForm(ctx);

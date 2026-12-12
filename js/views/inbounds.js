@@ -8,7 +8,7 @@ import {
 import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS } from '../schema.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast,
-  exportXLSX, searchMatch, debounce
+  exportXLSX, searchMatch, debounce, importModal
 } from '../ui.js';
 
 const state = { q: '', year: '', guarantee: '' };
@@ -102,16 +102,76 @@ function filtered(data) {
 }
 
 export default {
-  title: 'شهادات الوارد',
-  subtitle: 'الإفراج المؤقت، الضمانات، والمهل الجمركية',
+  title(params, data) {
+    if (params[0]) {
+      const inb = (data.inbounds || []).find((i) => i.id === params[0]);
+      if (inb) return `شهادة وارد ${inb.certNo || ''}`;
+    }
+    return 'شهادات الوارد';
+  },
+  subtitle(params) {
+    return params[0] ? 'الضمان والمهلة والتسويات المرتبطة' : 'الإفراج المؤقت، الضمانات، والمهل الجمركية';
+  },
 
   actions() {
-    return `<button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
+    return `<button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>
+      <button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
       <button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} شهادة وارد</button>`;
   },
 
   onAction(action, btn, ctx) {
     if (action === 'add') openInboundForm(ctx);
+    if (action === 'import') {
+      const pick = (o, keys) => {
+        for (const k of keys) {
+          const hit = Object.keys(o).find((h) => h.replace(/\s+/g, ' ').trim() === k);
+          if (hit && String(o[hit]).trim() !== '') return String(o[hit]).trim();
+        }
+        return '';
+      };
+      const guarantee = (v) => {
+        const t = String(v || '');
+        if (t.includes('LG') || t.includes('خطاب') || t.toLowerCase().includes('bank')) return 'خطاب ضمان بنكي';
+        if (t.includes('نقد') || t.includes('أمان') || t.includes('امان') || t.includes('تأمين')) return 'تأمين نقدي';
+        if (t.includes('تعهد')) return 'تعهد مقبول';
+        return GUARANTEE_TYPES[0];
+      };
+      importModal({
+        title: 'استيراد شهادات وارد من Excel',
+        help: 'الصف الأول يجب أن يحتوي العناوين: رقم الافراج، السنة، تاريخ الافراج، المورد، الخامة، نوع المنتج، الكمية بالطن، الجمرك، نوع الضمان، البنك، تاريخ انتهاء الضمان، رقم خطاب الضمان، قيمة الضمان.',
+        mapRow: (o) => {
+          const certNo = pick(o, ['رقم الافراج', 'رقم الإفراج', 'رقم الشهادة', 'certNo']);
+          if (!certNo) return null;
+          const release = pick(o, ['تاريخ الافراج', 'تاريخ الإفراج', 'releaseDate']);
+          return {
+            serialNo: parseNum(pick(o, ['م', 'المسلسل', 'serialNo'])) || '',
+            certNo,
+            year: pick(o, ['السنة', 'year']) || (release ? release.slice(0, 4) : ''),
+            releaseDate: release,
+            factoryArrival: pick(o, ['وصول المصنع', 'factoryArrival']),
+            supplierName: pick(o, ['المورد', 'أسم المورد', 'اسم المورد', 'supplierName']),
+            invoiceNo: pick(o, ['رقم الفاتوره', 'رقم الفاتورة', 'invoiceNo']),
+            invoiceDate: pick(o, ['تاريخ الفاتورة', 'invoiceDate']),
+            materialName: pick(o, ['الخامة', 'نوع الخامة', 'materialName']),
+            productType: pick(o, ['نوع المنتج', 'productType']),
+            qty: parseNum(pick(o, ['الكمية بالطن', 'الكمية', 'qty'])),
+            unitPrice: parseNum(pick(o, ['سعر الوحدة', 'unitPrice'])),
+            customsOffice: pick(o, ['الجمرك', 'customsOffice']),
+            guaranteeType: guarantee(pick(o, ['نوع الضمان', 'guaranteeType'])),
+            bankName: pick(o, ['البنك', 'bankName']),
+            guaranteeDate: pick(o, ['تاريخ الضمان', 'guaranteeDate']),
+            guaranteeExpiry: pick(o, ['تاريخ انتهاء الضمان', 'guaranteeExpiry']),
+            guaranteeNo: pick(o, ['رقم خطاب الضمان', 'guaranteeNo']),
+            taxValue: parseNum(pick(o, ['قيمة الضمان', 'taxValue']))
+          };
+        },
+        onImport: async (records) => {
+          await ctx.store.insertMany('inbounds', records);
+          toast(`تم استيراد ${records.length} شهادة وارد`, 'ok');
+          ctx.refresh();
+        }
+      });
+    }
     if (action === 'export') {
       const rows = [['م', 'رقم الافراج', 'السنة', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية']];
       (ctx.data.inbounds || []).forEach((i) => {
@@ -125,6 +185,10 @@ export default {
   },
 
   render(root, ctx) {
+    if (ctx.params[0]) {
+      renderInboundDetail(root, ctx, ctx.params[0]);
+      return;
+    }
     const data = ctx.data;
     const rows = filtered(data);
     const years = [...new Set((data.inbounds || []).map((i) => String(i.year)).filter(Boolean))].sort();

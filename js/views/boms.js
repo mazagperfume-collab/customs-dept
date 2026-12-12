@@ -2,7 +2,7 @@
  * معادلات التصنيع والهالك (BOM) — تربط كل منتج تام الصنع بالخامات المستوردة.
  */
 import { recalcFIFO, fmtNum, fmtQty, parseNum } from '../calc.js';
-import { icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch } from '../ui.js';
+import { icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch, importModal } from '../ui.js';
 
 function openBomForm(ctx, values = {}) {
   const data = ctx.data;
@@ -55,12 +55,52 @@ export default {
   subtitle: 'BOM ونسب الهالك المعتمدة',
 
   actions() {
-    return `<button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
+    return `<button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>
+      <button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
       <button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} معادلة جديدة</button>`;
   },
 
   onAction(action, btn, ctx) {
     if (action === 'add') openBomForm(ctx);
+    if (action === 'import') {
+      const pick = (o, keys) => {
+        for (const k of keys) {
+          const hit = Object.keys(o).find((h) => h.replace(/\s+/g, ' ').trim() === k);
+          if (hit && String(o[hit]).trim() !== '') return String(o[hit]).trim();
+        }
+        return '';
+      };
+      importModal({
+        title: 'استيراد معادلات تصنيع من Excel',
+        help: 'الأعمدة المطلوبة: كود المنتج، اسم المنتج، نوع المنتج، الخامة المستوردة، نسبة الاستهلاك %، نسبة الهالك %.',
+        mapRow: (o) => {
+          const prodCode = pick(o, ['كود المنتج', 'كود المنتج النهائي', 'prodCode']);
+          const materialName = pick(o, ['الخامة المستوردة', 'الخامة', 'materialName']);
+          if (!prodCode || !materialName) return null;
+          const pct = parseNum(pick(o, ['نسبة الاستهلاك %', 'نسبة الاستهلاك', 'consumptionPct']));
+          const waste = parseNum(pick(o, ['نسبة الهالك %', 'نسبة الهالك', 'wastePct']));
+          const net = parseNum(pick(o, ['الاستهلاك الصافي', 'netQty']));
+          return {
+            prodCode,
+            prodName: pick(o, ['اسم المنتج', 'اسم المنتج التام', 'prodName']),
+            productType: pick(o, ['نوع المنتج', 'productType']),
+            materialName,
+            unit: 'طن',
+            consumptionPct: pct > 0 ? pct : null,
+            wastePct: waste,
+            netQty: net,
+            totalQtyPerUnit: Math.round(net * (1 + waste / 100) * 100000) / 100000
+          };
+        },
+        onImport: async (records) => {
+          await ctx.store.insertMany('boms', records);
+          const recalculated = recalcFIFO(ctx.store.state);
+          await ctx.store.replaceCollection('outbounds', recalculated.outbounds);
+          toast(`تم استيراد ${records.length} معادلة وإعادة حساب التسويات`, 'ok');
+          ctx.refresh();
+        }
+      });
+    }
     if (action === 'export') {
       const rows = [['كود المنتج', 'اسم المنتج', 'نوع المنتج', 'الخامة المستوردة', 'نسبة الاستهلاك %', 'الاستهلاك الصافي', 'نسبة الهالك %', 'إجمالي الاستهلاك / وحدة']];
       (ctx.data.boms || []).forEach((b) => rows.push([b.prodCode, b.prodName, b.productType, b.materialName, b.consumptionPct || '', parseNum(b.netQty), parseNum(b.wastePct), parseNum(b.totalQtyPerUnit)]));
