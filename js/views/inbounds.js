@@ -8,10 +8,27 @@ import {
 import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS } from '../schema.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast,
-  exportXLSX, searchMatch, debounce, importModal
+  exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
+  openDocsManager, docsBadges, openDoc
 } from '../ui.js';
 
 const state = { q: '', year: '', guarantee: '' };
+
+/** أعمدة قالب الاستيراد — نفس أسماء الأعمدة التي يقرأها الاستيراد. */
+export const INBOUND_TEMPLATE = {
+  filename: 'قالب_بيانات_الوارد.xlsx',
+  columns: ['م', 'رقم الافراج', 'السنة', 'تاريخ الافراج', 'وصول المصنع', 'أسم المورد', 'رقم الفاتوره',
+    'تاريخ الفاتورة', 'نوع الخامة', 'نوع المنتج', 'الكمية بالطن', 'سعر الوحدة', 'الجمرك', 'نوع الضمان',
+    'البنك', 'تاريخ الضمان', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان'],
+  sample: {
+    'م': 1, 'رقم الافراج': '00000 / 2026', 'السنة': 2026, 'تاريخ الافراج': '01/03/2026',
+    'وصول المصنع': '05/03/2026', 'أسم المورد': 'مورد تجريبي', 'رقم الفاتوره': 'INV-TEST-000',
+    'تاريخ الفاتورة': '20/02/2026', 'نوع الخامة': 'خامة تجريبية', 'نوع المنتج': 'منتج تجريبي',
+    'الكمية بالطن': 25, 'سعر الوحدة': 1000, 'الجمرك': CUSTOMS_OFFICES[0],
+    'نوع الضمان': 'خطاب ضمان بنكي', 'البنك': 'بنك تجريبي', 'تاريخ الضمان': '25/02/2026',
+    'تاريخ انتهاء الضمان': '01/03/2027', 'رقم خطاب الضمان': 'LG-TEST-000', 'قيمة الضمان': 1000
+  }
+};
 
 function nextSerial(data) {
   return (data.inbounds || []).reduce((m, i) => Math.max(m, parseNum(i.serialNo)), 0) + 1;
@@ -114,13 +131,15 @@ export default {
   },
 
   actions() {
-    return `<button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>
+    return `<button class="btn btn-ghost btn-sm" data-action="template">${icon('download', 16)} قالب Excel</button>
+      <button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>
       <button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
       <button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} شهادة وارد</button>`;
   },
 
   onAction(action, btn, ctx) {
     if (action === 'add') openInboundForm(ctx);
+    if (action === 'template') downloadTemplate(INBOUND_TEMPLATE.filename, INBOUND_TEMPLATE.columns, INBOUND_TEMPLATE.sample);
     if (action === 'import') {
       const pick = (o, keys) => {
         for (const k of keys) {
@@ -138,6 +157,7 @@ export default {
       };
       importModal({
         title: 'استيراد شهادات وارد من Excel',
+        template: INBOUND_TEMPLATE,
         help: 'الصف الأول يجب أن يحتوي العناوين: رقم الافراج، السنة، تاريخ الافراج، المورد، الخامة، نوع المنتج، الكمية بالطن، الجمرك، نوع الضمان، البنك، تاريخ انتهاء الضمان، رقم خطاب الضمان، قيمة الضمان.',
         mapRow: (o) => {
           const certNo = pick(o, ['رقم الافراج', 'رقم الإفراج', 'رقم الشهادة', 'certNo']);
@@ -240,19 +260,31 @@ export default {
             return `${esc(fmtDate(s.settlementDue))}<div class="small">${pill(fmtDays(s.guaranteeDays), daysKind(s.guaranteeDays, 60))}</div>`;
           }
         },
+        { label: 'مستندات', align: 'end', render: (r) => `<button class="btn btn-ghost btn-sm" data-docs="${esc(r.id)}">${(r.docs || []).length ? `${(r.docs || []).length} ملف` : 'إضافة'}</button>` },
         { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
             <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
             <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
           </div>` }
       ],
       rows,
+      selectable: true,
+      bulkCollection: 'inbounds',
+      bulkNoun: 'شهادة وارد',
+      bulkNote: 'الشهادات المسواة جزئيًا سيُعاد حساب كمياتها المتبقية.',
       empty: 'لا توجد شهادات وارد مسجلة'
     });
+    bindBulk({ root, ctx });
 
     bindRowClicks(table, rows, (row) => ctx.go(`#/inbounds/${row.id}`));
     table.addEventListener('click', async (e) => {
       const edit = e.target.closest('[data-edit]');
       const del = e.target.closest('[data-del]');
+      const docsBtn = e.target.closest('[data-docs]');
+      if (docsBtn) {
+        e.stopPropagation();
+        openInboundDocs(ctx, data.inbounds.find((i) => i.id === docsBtn.dataset.docs));
+        return;
+      }
       if (edit) {
         e.stopPropagation();
         const row = data.inbounds.find((i) => i.id === edit.dataset.edit);
@@ -278,6 +310,19 @@ export default {
   }
 };
 
+export function openInboundDocs(ctx, row) {
+  if (!row) return;
+  openDocsManager({
+    title: `مستندات شهادة الوارد ${row.certNo || ''}`,
+    docs: row.docs || [],
+    onSave: async (list) => {
+      await ctx.store.update('inbounds', row.id, { docs: list });
+      toast('تم حفظ المستندات', 'ok');
+      ctx.refresh();
+    }
+  });
+}
+
 /* ------------------------------- شاشة التفاصيل ---------------------------- */
 
 export function renderInboundDetail(root, ctx, id) {
@@ -301,6 +346,7 @@ export function renderInboundDetail(root, ctx, id) {
     <div class="row between" style="margin-bottom:12px">
       <a class="btn btn-ghost btn-sm" href="#/inbounds">← رجوع لشهادات الوارد</a>
       <div class="row">
+        <button class="btn btn-ghost btn-sm" data-act="docs">${icon('file', 16)} المستندات${(inb.docs || []).length ? ` (${(inb.docs || []).length})` : ''}</button>
         <button class="btn btn-ghost btn-sm" data-act="extend">${icon('clock', 16)} مد مهلة الضمان</button>
         <button class="btn btn-ghost btn-sm" data-act="edit">${icon('edit', 16)} تعديل</button>
         <button class="btn btn-danger btn-sm" data-act="del">${icon('trash', 16)} حذف</button>
@@ -373,13 +419,27 @@ export function renderInboundDetail(root, ctx, id) {
       </div>
     </div>
 
+    <div class="card">
+      <div class="card-head"><h2>مستندات الشهادة</h2><span class="hint">${(inb.docs || []).length} مستند</span></div>
+      <div class="card-body">
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${docsBadges(inb.docs)}
+          <button class="btn btn-ghost btn-sm" data-act="docs">${icon('file', 16)} إدارة المستندات</button>
+        </div>
+      </div>
+    </div>
+
     ${inb.notes ? `<div class="card"><div class="card-head"><h2>ملاحظات</h2></div><div class="card-body"><p class="small">${esc(inb.notes)}</p></div></div>` : ''}
   `;
+
+  root.querySelectorAll('[data-open-doc]').forEach((b) => {
+    b.addEventListener('click', () => openDoc((inb.docs || [])[Number(b.dataset.openDoc)]));
+  });
 
   root.addEventListener('click', async (e) => {
     const act = e.target.closest('[data-act]');
     if (!act) return;
     if (act.dataset.act === 'edit') openInboundForm(ctx, inb);
+    if (act.dataset.act === 'docs') openInboundDocs(ctx, inb);
     if (act.dataset.act === 'del') {
       if (await confirmAction({ title: 'حذف شهادة وارد', message: `سيتم حذف الشهادة ${inb.certNo} وإعادة حساب التسويات.`, confirmLabel: 'حذف', danger: true })) {
         await ctx.store.remove('inbounds', inb.id);

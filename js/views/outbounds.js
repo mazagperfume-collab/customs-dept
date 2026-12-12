@@ -7,7 +7,7 @@ import {
 } from '../calc.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, openModal, confirmAction, toast,
-  exportXLSX, searchMatch, debounce
+  exportXLSX, searchMatch, debounce, bindBulk
 } from '../ui.js';
 
 const state = { q: '', year: '' };
@@ -289,7 +289,20 @@ export default {
           </div>` }
       ],
       rows,
+      selectable: true,
+      bulkCollection: 'outbounds',
+      bulkNoun: 'شهادة صادر',
+      bulkNote: 'سيتم إرجاع الكميات المخصومة إلى رصيد شهادات الوارد وإعادة حساب التسويات.',
       empty: 'لا توجد شهادات صادر مسجلة'
+    });
+
+    bindBulk({
+      root,
+      ctx,
+      after: async () => {
+        const recalculated = recalcFIFO(ctx.store.state);
+        await ctx.store.replaceCollection('outbounds', recalculated.outbounds);
+      }
     });
 
     bindRowClicks(table, rows, (row) => ctx.go(`#/outbounds/${row.id}`));

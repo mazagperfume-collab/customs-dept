@@ -11,10 +11,62 @@ import {
 } from '../schema.js';
 import {
   icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce, importModal,
-  openModal, fieldsHTML, readForm, openDocsManager, docsBadges, openDoc, printHTML
+  openModal, fieldsHTML, readForm, openDocsManager, docsBadges, openDoc, printHTML,
+  downloadTemplate, bindBulk
 } from '../ui.js';
 
 const state = { tab: 'certs', q: '' };
+
+/** قوالب الاستيراد لكل تبويب — نفس أسماء الأعمدة التي يقرأها الاستيراد. */
+const TEMPLATES = {
+  certs: {
+    filename: 'قالب_الشهادات_الجمركية.xlsx',
+    columns: ['رقم التسلسل', 'السنة', 'رقم الشهادة', 'تاريخ الشهادة', 'نهاية المهلة القانونية', 'العميل',
+      'بلد التصدير', 'رقم الفاتورة', 'رقم الطلبية', 'قيمة الشهادة بالعملة', 'الكمية (طن)', 'العملة',
+      'سعر الصرف', 'القيمة (ج.م)', 'نظام الشحن', 'الجمرك', 'ميناء الشحن', 'رقم بوليصة الشحن',
+      'رقم الملف الوارد', 'رقم استمارة المجلس التصديري', 'الحالة', 'نسبة دعم مجلس الوزراء %',
+      'كود الصنف', 'نسبة المكون المحلي %'],
+    sample: {
+      'رقم التسلسل': 1, 'السنة': 2026, 'رقم الشهادة': '00000 / 2026', 'تاريخ الشهادة': '01/10/2026',
+      'نهاية المهلة القانونية': '01/01/2027', 'العميل': 'عميل تجريبي', 'بلد التصدير': 'دولة تجريبية',
+      'رقم الفاتورة': 'INV-TEST-000', 'رقم الطلبية': 'PO-TEST-000', 'قيمة الشهادة بالعملة': 10000,
+      'الكمية (طن)': 25, 'العملة': 'USD', 'سعر الصرف': 50, 'القيمة (ج.م)': 500000,
+      'نظام الشحن': 'بحري', 'الجمرك': CUSTOMS_OFFICES[0], 'ميناء الشحن': PORTS[0],
+      'رقم بوليصة الشحن': 'BL-TEST-000', 'رقم الملف الوارد': 'IN-TEST-000',
+      'رقم استمارة المجلس التصديري': 'CF-TEST-000', 'الحالة': SUBSIDY_STATUS[0],
+      'نسبة دعم مجلس الوزراء %': 10, 'كود الصنف': 'ITEM-TEST', 'نسبة المكون المحلي %': 60
+    }
+  },
+  collections: {
+    filename: 'قالب_التحصيلات.xlsx',
+    columns: ['رقم الشهادة', 'طريقة التحصيل', 'رقم الشيك', 'البنك', 'التاريخ', 'القيمة المحصلة',
+      'ضريبة أ/ت/ص', 'ضريبة الدمغة', 'مديونية الضرائب', 'مصروفات تمويلية', 'ملاحظات'],
+    sample: {
+      'رقم الشهادة': '00000 / 2026', 'طريقة التحصيل': COLLECTION_METHODS[0], 'رقم الشيك': 'CHQ-TEST-000',
+      'البنك': 'بنك تجريبي', 'التاريخ': '01/12/2026', 'القيمة المحصلة': 50000,
+      'ضريبة أ/ت/ص': 0, 'ضريبة الدمغة': 0, 'مديونية الضرائب': 0, 'مصروفات تمويلية': 0, 'ملاحظات': 'صف مثال'
+    }
+  },
+  transfers: {
+    filename: 'قالب_تحويلات_العملاء.xlsx',
+    columns: ['العميل', 'أرقام الفواتير', 'أرقام الشهادات', 'القيمة', 'العملة', 'البنك', 'تاريخ التحويل', 'تاريخ الاستلام', 'ملاحظات'],
+    sample: {
+      'العميل': 'عميل تجريبي', 'أرقام الفواتير': 'INV-TEST-000', 'أرقام الشهادات': '00000 / 2026',
+      'القيمة': 10000, 'العملة': 'USD', 'البنك': 'بنك تجريبي', 'تاريخ التحويل': '01/12/2026',
+      'تاريخ الاستلام': '05/12/2026', 'ملاحظات': 'صف مثال'
+    }
+  },
+  data: {
+    filename: 'قالب_العملاء_والأصناف.xlsx',
+    columns: ['اسم العميل', 'بلد التصدير', 'ملاحظات', 'السنة المالية', 'كود الصنف', 'اسم الصنف',
+      'نسبة المكون المحلي %', 'نسبة دعم مجلس الوزراء %'],
+    sample: [
+      { 'اسم العميل': 'عميل تجريبي', 'بلد التصدير': 'دولة تجريبية', 'ملاحظات': 'صف مثال لعميل' },
+      { 'السنة المالية': 2026, 'كود الصنف': 'ITEM-TEST', 'اسم الصنف': 'صنف تجريبي',
+        'نسبة المكون المحلي %': 60, 'نسبة دعم مجلس الوزراء %': 10 }
+    ]
+  }
+};
 
 const STATUS_KIND = {
   'تجهيز مستندات': 'muted',
@@ -561,7 +613,8 @@ export default {
 
   actions() {
     const addLabel = { certs: 'شهادة جمركية', collections: 'تحصيل', transfers: 'تحويل', data: 'عميل' }[state.tab];
-    const importBtn = `<button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>`;
+    const importBtn = `<button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>
+      <button class="btn btn-ghost btn-sm" data-action="template">${icon('download', 16)} قالب Excel</button>`;
     return `${importBtn}<button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} ${addLabel} جديد</button>`;
   },
 
@@ -574,9 +627,16 @@ export default {
       return '';
     };
 
+    if (action === 'template') {
+      const tpl = TEMPLATES[state.tab] || TEMPLATES.certs;
+      downloadTemplate(tpl.filename, tpl.columns, tpl.sample);
+      return;
+    }
+
     if (action === 'import' && state.tab === 'collections') {
       importModal({
         title: 'استيراد تحصيلات من Excel',
+        template: TEMPLATES.collections,
         help: 'الأعمدة: رقم الشهادة، طريقة التحصيل، رقم الشيك أو الإيصال، البنك، التاريخ، القيمة المحصلة، ضريبة أ/ت/ص، ضريبة الدمغة، مديونية الضرائب، مصروفات تمويلية.',
         mapRow: (o) => {
           const certNo = pickIn(o, ['رقم الشهادة', 'رقم الشهادة الجمركية', 'certNo']);
@@ -610,6 +670,7 @@ export default {
     if (action === 'import' && state.tab === 'transfers') {
       importModal({
         title: 'استيراد تحويلات عملاء من Excel',
+        template: TEMPLATES.transfers,
         help: 'الأعمدة: العميل، أرقام الفواتير، أرقام الشهادات، القيمة، العملة، البنك، تاريخ التحويل، تاريخ الاستلام.',
         mapRow: (o) => {
           const clientName = pickIn(o, ['العميل', 'اسم العميل', 'clientName']);
@@ -639,6 +700,7 @@ export default {
     if (action === 'import' && state.tab === 'data') {
       importModal({
         title: 'استيراد عملاء وأصناف من Excel',
+        template: TEMPLATES.data,
         help: 'للعملاء: اسم العميل، بلد التصدير، ملاحظات. للأصناف: السنة المالية، كود الصنف، اسم الصنف، نسبة المكون المحلي %، نسبة دعم مجلس الوزراء %.',
         mapRow: (o) => {
           const name = pickIn(o, ['اسم العميل', 'العميل', 'name', 'clientName']);
@@ -685,6 +747,7 @@ export default {
       };
       importModal({
         title: 'استيراد شهادات جمركية من Excel',
+        template: TEMPLATES.certs,
         help: 'الأعمدة: رقم التسلسل، رقم الشهادة، تاريخ الشهادة، نهاية المهلة، العميل، بلد التصدير، رقم الفاتورة، القيمة، الكمية، العملة، سعر الصرف، الحالة.',
         mapRow: (o) => {
           const certNo = pick(o, ['رقم الشهادة', 'رقم الشهادة الجمركية', 'certNo']);
@@ -811,6 +874,10 @@ export default {
               </div>` }
           ],
           rows,
+          selectable: true,
+          bulkCollection: 'subsidyCerts',
+          bulkNoun: 'شهادة جمركية',
+          bulkNote: 'التحصيلات المرتبطة بها لن تُحذف تلقائيًا.',
           empty: 'لا توجد شهادات جمركية مسجلة'
         });
       } else if (state.tab === 'collections') {
@@ -833,6 +900,9 @@ export default {
               </div>` }
           ],
           rows,
+          selectable: true,
+          bulkCollection: 'collections',
+          bulkNoun: 'تحصيل',
           empty: 'لا توجد تحصيلات مسجلة'
         });
       } else if (state.tab === 'transfers') {
@@ -856,6 +926,9 @@ export default {
               </div>` }
           ],
           rows,
+          selectable: true,
+          bulkCollection: 'transfers',
+          bulkNoun: 'تحويل',
           empty: 'لا توجد تحويلات مسجلة'
         });
       } else {
@@ -880,6 +953,9 @@ export default {
                   </div>` }
               ],
               rows: clients,
+              selectable: true,
+              bulkCollection: 'subsidyClients',
+              bulkNoun: 'عميل',
               empty: 'لا يوجد عملاء'
             })}
             <div class="row between" style="margin:18px 0 8px">
@@ -899,6 +975,9 @@ export default {
                   </div>` }
               ],
               rows: items,
+              selectable: true,
+              bulkCollection: 'subsidyItems',
+              bulkNoun: 'صنف',
               empty: 'لا توجد أصناف مسجلة'
             })}
           </div>`;
@@ -906,6 +985,7 @@ export default {
     };
 
     paint();
+    bindBulk({ root, ctx });
 
     root.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -915,7 +995,7 @@ export default {
     });
 
     const q = root.querySelector('#sub-q');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); }, 220));
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); bindBulk({ root, ctx }); }, 220));
 
     host.addEventListener('click', async (e) => {
       const target = e.target.closest('[data-edit],[data-del],[data-view],[data-docs],[data-edit-client],[data-del-client],[data-edit-item],[data-del-item],[data-add]');

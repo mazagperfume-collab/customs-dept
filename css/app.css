@@ -254,6 +254,14 @@ table.data tbody tr.is-clickable { cursor: pointer; }
 table.data td.num, table.data th.num { text-align: end; font-variant-numeric: tabular-nums; }
 table.data .strong { font-weight: 700; color: var(--primary-700); }
 table.data .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+table.data td.check, table.data th.check { width: 34px; padding-inline: 6px; text-align: center; }
+table.data td.check input, table.data th.check input { width: 15px; height: 15px; cursor: pointer; accent-color: var(--primary); }
+.bulk-wrap { position: relative; }
+.bulk-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 12px; background: #fbfcfe; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap;
+}
+.bulk-bar .btn { white-space: nowrap; }
 .mono { font-variant-numeric: tabular-nums; letter-spacing: 0.2px; }
 .nowrap { white-space: nowrap; }
 
@@ -499,6 +507,16 @@ table.data td .small { line-height: 1.4; }
 .print-doc table.data.dense th,
 .print-doc table.data.dense td { padding: 2px 2px; font-size: 7.2px; }
 .print-doc table.data.dense thead th { font-size: 7px; }
+
+/* جداول الاستعلام (12 عمودًا): عرض ثابت وخط أصغر حتى تدخل كل الأعمدة */
+.print-doc table.data.compact { table-layout: fixed; width: 100%; font-size: 8px; }
+.print-doc table.data.compact th,
+.print-doc table.data.compact td { padding: 2px 3px; font-size: 8px; word-break: break-word; overflow-wrap: anywhere; }
+.print-doc table.data.compact thead th { font-size: 7.5px; }
+.print-doc table.data.compact td.num,
+.print-doc table.data.compact th.num { white-space: normal; }
+.print-doc table.data.compact th:first-child,
+.print-doc table.data.compact td:first-child { width: 3.5%; }
 
 /* الجداول العريضة جدًا: توزيع ثابت يضمن ظهور كل الأعمدة داخل الصفحة */
 .print-doc table.data.dense { table-layout: fixed; width: 100%; font-size: 6.8px; }

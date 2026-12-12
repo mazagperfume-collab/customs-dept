@@ -231,7 +231,10 @@ export function formModal({ title, fields, values = {}, submitLabel = 'حفظ', 
 
 /* -------------------------------- الجداول -------------------------------- */
 
-export function dataTable({ columns, rows, empty = 'لا توجد بيانات', rowKey = 'id', rowHref = null, footer = '' }) {
+export function dataTable({
+  columns, rows, empty = 'لا توجد بيانات', rowKey = 'id', rowHref = null, footer = '',
+  selectable = false, bulkCollection = '', bulkNoun = 'سجل', bulkLabel = 'حذف المحدد', bulkNote = ''
+}) {
   if (!rows.length) {
     return `<div class="empty">
       <div class="empty-icon">${icon('box', 34)}</div>
@@ -239,19 +242,83 @@ export function dataTable({ columns, rows, empty = 'لا توجد بيانات',
       <p class="muted small">ابدأ بإضافة أول سجل من الزر أعلى الصفحة.</p>
     </div>`;
   }
-  const head = columns.map((c) => `<th class="${c.align === 'end' ? 'num' : ''}" ${c.width ? `style="width:${c.width}"` : ''}>${esc(c.label)}</th>`).join('');
+  const head = [
+    selectable ? '<th class="check"><input type="checkbox" data-check-all aria-label="تحديد الكل"></th>' : '',
+    ...columns.map((c) => `<th class="${c.align === 'end' ? 'num' : ''}" ${c.width ? `style="width:${c.width}"` : ''}>${esc(c.label)}</th>`)
+  ].join('');
   const body = rows.map((row, index) => {
-    const tds = columns.map((c) => {
-      const raw = c.render ? c.render(row, index) : dash(row[c.key]);
-      const cls = [c.align === 'end' ? 'num' : '', c.className || ''].filter(Boolean).join(' ');
-      return `<td class="${cls}">${raw}</td>`;
-    }).join('');
+    const tds = [
+      selectable ? `<td class="check"><input type="checkbox" class="row-check" data-id="${esc(row[rowKey] || '')}" aria-label="تحديد الصف"></td>` : '',
+      ...columns.map((c) => {
+        const raw = c.render ? c.render(row, index) : dash(row[c.key]);
+        const cls = [c.align === 'end' ? 'num' : '', c.className || ''].filter(Boolean).join(' ');
+        return `<td class="${cls}">${raw}</td>`;
+      })
+    ].join('');
     const attrs = rowHref
       ? `class="is-clickable" data-href="${esc(rowHref(row))}"`
       : `data-index="${index}"`;
     return `<tr ${attrs} data-id="${esc(row[rowKey] || '')}">${tds}</tr>`;
   }).join('');
-  return `<div class="table-wrap"><table class="data"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${footer}`;
+  const table = `<div class="table-wrap"><table class="data"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${footer}`;
+  if (!selectable) return table;
+  return `<div class="bulk-wrap" data-bulk data-bulk-coll="${esc(bulkCollection)}" data-bulk-noun="${esc(bulkNoun)}" data-bulk-note="${esc(bulkNote)}">
+    <div class="bulk-bar no-print">
+      <span class="small muted" data-bulk-info>لم يتم تحديد أي صف</span>
+      <button class="btn btn-danger btn-sm" data-bulk-del disabled>${icon('trash', 16)} ${esc(bulkLabel)} (<span data-bulk-count>0</span>)</button>
+    </div>
+    ${table}
+  </div>`;
+}
+
+/**
+ * يفعّل الحذف الجماعي لكل جدول مُعلَّم بالخيار selectable داخل root.
+ * after() اختياري (مثال: إعادة حساب التسويات بعد حذف شهادات الصادر).
+ */
+export function bindBulk({ root, ctx, after = null }) {
+  root.querySelectorAll('[data-bulk]').forEach((wrap) => {
+    if (wrap.dataset.bound) return;
+    wrap.dataset.bound = '1';
+    const boxes = () => Array.from(wrap.querySelectorAll('tbody input.row-check'));
+    const all = wrap.querySelector('[data-check-all]');
+    const btn = wrap.querySelector('[data-bulk-del]');
+    const countEl = wrap.querySelector('[data-bulk-count]');
+    const infoEl = wrap.querySelector('[data-bulk-info]');
+    const sync = () => {
+      const total = boxes();
+      const n = total.filter((b) => b.checked).length;
+      if (countEl) countEl.textContent = String(n);
+      if (btn) btn.disabled = n === 0;
+      if (infoEl) infoEl.textContent = n ? `تم تحديد ${n} من ${total.length}` : 'لم يتم تحديد أي صف';
+      if (all) all.checked = n > 0 && n === total.length;
+    };
+    wrap.addEventListener('change', (e) => {
+      if (all && e.target === all) boxes().forEach((b) => { b.checked = all.checked; });
+      if ((all && e.target === all) || (e.target.classList && e.target.classList.contains('row-check'))) sync();
+    });
+    if (btn) {
+      btn.addEventListener('click', async () => {
+        const ids = boxes().filter((b) => b.checked).map((b) => b.dataset.id).filter(Boolean);
+        if (!ids.length) return;
+        const coll = wrap.dataset.bulkColl;
+        const noun = wrap.dataset.bulkNoun || 'سجل';
+        const note = wrap.dataset.bulkNote || '';
+        const ok = await confirmAction({
+          title: `حذف ${ids.length} ${noun}`,
+          message: `سيتم حذف ${ids.length} ${noun} نهائيًا.${note ? ' ' + note : ''}`,
+          confirmLabel: 'حذف المحدد',
+          danger: true
+        });
+        if (!ok) return;
+        btn.disabled = true;
+        for (const id of ids) await ctx.store.remove(coll, id);
+        if (after) await after();
+        toast(`تم حذف ${ids.length} ${noun}`, 'ok');
+        ctx.refresh();
+      });
+    }
+    sync();
+  });
 }
 
 /** يربط النقر على صفوف الجدول داخل عنصر معيّن. */
@@ -304,6 +371,15 @@ export function exportXLSX(filename, sheets) {
     window.XLSX.utils.book_append_sheet(wb, ws, sheet.name.slice(0, 31));
   });
   window.XLSX.writeFile(wb, filename);
+}
+
+/** ينزّل قالب Excel فارغًا بعناوين الأعمدة التي يتوقعها الاستيراد، مع صف مثال واضح. */
+export function downloadTemplate(filename, columns, sample = {}) {
+  const header = columns.slice();
+  const samples = Array.isArray(sample) ? sample : [sample];
+  const rows = [header, ...samples.map((smp) => header.map((c) => (smp[c] === undefined ? '' : smp[c])))];
+  exportXLSX(filename, [{ name: 'Template', rows }]);
+  toast(`تم تحميل القالب: ${filename}`, 'ok');
 }
 
 /** قراءة ملف Excel أو CSV إلى مصفوفة صفوف. */
@@ -496,11 +572,15 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
  * نافذة استيراد موحّدة.
  * mapRow(obj) ترجع سجلًا أو null. onImport(records) تنفّذ الحفظ.
  */
-export function importModal({ title, help, mapRow, onImport }) {
+export function importModal({ title, help, mapRow, onImport, template = null }) {
   const modal = openModal({
     title,
     body: `
       <div class="notice" style="margin-bottom:12px">${icon('alert')}<div>${esc(help)}</div></div>
+      ${template ? `<div class="row between" style="margin-bottom:10px">
+        <span class="small muted">نزّل القالب، املأه، ثم ارفعه هنا.</span>
+        <button class="btn btn-ghost btn-sm" type="button" data-template>${icon('download', 16)} قالب Excel</button>
+      </div>` : ''}
       <div class="field"><label>ملف Excel أو CSV</label><input id="imp-file" type="file" accept=".xlsx,.xls,.csv"></div>
       <div id="imp-preview" style="margin-top:12px" class="small muted">لم يتم اختيار ملف بعد.</div>`,
     footer: `<button class="btn btn-primary" data-run disabled>استيراد</button>
@@ -510,6 +590,11 @@ export function importModal({ title, help, mapRow, onImport }) {
   let records = [];
   const runBtn = modal.root.querySelector('[data-run]');
   const preview = modal.root.querySelector('#imp-preview');
+
+  const tplBtn = modal.root.querySelector('[data-template]');
+  if (tplBtn && template) {
+    tplBtn.addEventListener('click', () => downloadTemplate(template.filename, template.columns, template.sample));
+  }
 
   modal.root.querySelector('#imp-file').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];

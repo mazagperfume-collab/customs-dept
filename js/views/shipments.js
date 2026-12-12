@@ -10,7 +10,7 @@ import {
 } from '../schema.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast,
-  exportXLSX, searchMatch, debounce
+  exportXLSX, searchMatch, debounce, bindBulk, openDocsManager, docsBadges, openDoc
 } from '../ui.js';
 import { openInboundForm } from './inbounds.js';
 
@@ -155,19 +155,31 @@ export default {
         },
         { label: 'الحالة', render: (r) => pill(r.status || '—', STATUS_KIND[r.status] || '') },
         { label: 'المخلص', render: (r) => esc(r.broker || '—') },
+        { label: 'مرفقات', align: 'end', render: (r) => `<button class="btn btn-ghost btn-sm" data-files="${esc(r.id)}">${(r.files || []).length ? `${(r.files || []).length} ملف` : 'إضافة'}</button>` },
         { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
             <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
             <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
           </div>` }
       ],
       rows,
+      selectable: true,
+      bulkCollection: 'shipments',
+      bulkNoun: 'شحنة',
+      bulkNote: 'شهادات الوارد المرتبطة بها لن تُحذف.',
       empty: 'لا توجد شحنات مسجلة'
     });
+    bindBulk({ root, ctx });
 
     bindRowClicks(table, rows, (row) => ctx.go(`#/shipments/${row.id}`));
     table.addEventListener('click', async (e) => {
       const edit = e.target.closest('[data-edit]');
       const del = e.target.closest('[data-del]');
+      const filesBtn = e.target.closest('[data-files]');
+      if (filesBtn) {
+        e.stopPropagation();
+        openShipmentDocs(ctx, data.shipments.find((s) => s.id === filesBtn.dataset.files));
+        return;
+      }
       if (edit) {
         e.stopPropagation();
         openShipmentForm(ctx, data.shipments.find((s) => s.id === edit.dataset.edit));
@@ -189,6 +201,19 @@ export default {
     root.querySelector('#sh-type').addEventListener('change', (e) => { state.type = e.target.value; this.render(root, ctx); });
   }
 };
+
+export function openShipmentDocs(ctx, shipment) {
+  if (!shipment) return;
+  openDocsManager({
+    title: `مرفقات الشحنة ${shipment.code || ''}`,
+    docs: shipment.files || [],
+    onSave: async (list) => {
+      await ctx.store.update('shipments', shipment.id, { files: list });
+      toast('تم حفظ المرفقات', 'ok');
+      ctx.refresh();
+    }
+  });
+}
 
 /* ------------------------------- شاشة التفاصيل ---------------------------- */
 
@@ -241,6 +266,7 @@ function renderShipmentDetail(root, ctx, id) {
         ${linkedInbounds.length
           ? `<a class="btn btn-soft btn-sm" href="#/inbounds/${esc(linkedInbounds[0].id)}">${icon('link', 16)} شهادة الوارد</a>`
           : `<button class="btn btn-soft btn-sm" data-act="to-inbound">${icon('inbound', 16)} حوّلها إلى شهادة وارد</button>`}
+        <button class="btn btn-ghost btn-sm" data-act="files">${icon('file', 16)} المرفقات${(shipment.files || []).length ? ` (${(shipment.files || []).length})` : ''}</button>
         <button class="btn btn-ghost btn-sm" data-act="print">${icon('print', 16)} طباعة</button>
         <button class="btn btn-danger btn-sm" data-act="del">${icon('trash', 16)} حذف</button>
       </div>
@@ -285,6 +311,12 @@ function renderShipmentDetail(root, ctx, id) {
               <input type="checkbox" data-doc="${esc(docName)}" ${shipment.docs && shipment.docs[docName] ? 'checked' : ''}>
               <span>${esc(docName)}</span>
             </label>`).join('')}
+          <div class="divider"></div>
+          <div class="row between" style="margin-bottom:8px">
+            <strong class="small">مرفقات الملف (صور وفواتير وروابط)</strong>
+            <button class="btn btn-ghost btn-sm" data-act="files">${icon('file', 16)} إدارة المرفقات</button>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">${docsBadges(shipment.files)}</div>
         </div>
       </div>
     </div>
@@ -312,6 +344,10 @@ function renderShipmentDetail(root, ctx, id) {
     </div>
   `;
 
+  root.querySelectorAll('[data-open-doc]').forEach((b) => {
+    b.addEventListener('click', () => openDoc((shipment.files || [])[Number(b.dataset.openDoc)]));
+  });
+
   root.querySelectorAll('[data-doc]').forEach((cb) => {
     cb.addEventListener('change', async () => {
       const docsObj = { ...(shipment.docs || {}), [cb.dataset.doc]: cb.checked };
@@ -325,6 +361,7 @@ function renderShipmentDetail(root, ctx, id) {
     if (!act) return;
     const action = act.dataset.act;
     if (action === 'edit') openShipmentForm(ctx, shipment);
+    if (action === 'files') openShipmentDocs(ctx, shipment);
     if (action === 'print') window.print();
     if (action === 'del') {
       if (await confirmAction({ title: 'حذف شحنة', message: `سيتم حذف الشحنة ${shipment.code}.`, confirmLabel: 'حذف', danger: true })) {

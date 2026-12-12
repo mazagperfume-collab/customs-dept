@@ -2,7 +2,7 @@
  * معادلات التصنيع والهالك (BOM) — تربط كل منتج تام الصنع بالخامات المستوردة.
  */
 import { recalcFIFO, fmtNum, fmtQty, parseNum } from '../calc.js';
-import { icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch, importModal } from '../ui.js';
+import { icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch, importModal, downloadTemplate, bindBulk } from '../ui.js';
 
 function openBomForm(ctx, values = {}) {
   const data = ctx.data;
@@ -50,18 +50,30 @@ function openBomForm(ctx, values = {}) {
   });
 }
 
+/** أعمدة قالب الاستيراد — مطابقة لما يقرأه الاستيراد. */
+export const BOM_TEMPLATE = {
+  filename: 'قالب_معادلات_التصنيع_BOM.xlsx',
+  columns: ['كود المنتج', 'اسم المنتج', 'نوع المنتج', 'الخامة المستوردة', 'نسبة الاستهلاك %', 'الاستهلاك الصافي', 'نسبة الهالك %'],
+  sample: {
+    'كود المنتج': 'PROD-TEST', 'اسم المنتج': 'منتج تجريبي', 'نوع المنتج': 'نوع تجريبي',
+    'الخامة المستوردة': 'خامة تجريبية', 'نسبة الاستهلاك %': 80, 'الاستهلاك الصافي': '', 'نسبة الهالك %': 0.3
+  }
+};
+
 export default {
   title: 'معادلات التصنيع',
   subtitle: 'BOM ونسب الهالك المعتمدة',
 
   actions() {
-    return `<button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>
+    return `<button class="btn btn-ghost btn-sm" data-action="template">${icon('download', 16)} قالب Excel</button>
+      <button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>
       <button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
       <button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} معادلة جديدة</button>`;
   },
 
   onAction(action, btn, ctx) {
     if (action === 'add') openBomForm(ctx);
+    if (action === 'template') downloadTemplate(BOM_TEMPLATE.filename, BOM_TEMPLATE.columns, BOM_TEMPLATE.sample);
     if (action === 'import') {
       const pick = (o, keys) => {
         for (const k of keys) {
@@ -72,6 +84,7 @@ export default {
       };
       importModal({
         title: 'استيراد معادلات تصنيع من Excel',
+        template: BOM_TEMPLATE,
         help: 'الأعمدة المطلوبة: كود المنتج، اسم المنتج، نوع المنتج، الخامة المستوردة، نسبة الاستهلاك %، نسبة الهالك %.',
         mapRow: (o) => {
           const prodCode = pick(o, ['كود المنتج', 'كود المنتج النهائي', 'prodCode']);
@@ -140,7 +153,20 @@ export default {
           </div>` }
       ],
       rows,
+      selectable: true,
+      bulkCollection: 'boms',
+      bulkNoun: 'معادلة تصنيع',
+      bulkNote: 'سيُعاد حساب التسويات بعد الحذف.',
       empty: 'لا توجد معادلات تصنيع — أضف معادلة لكل منتج تصدّره'
+    });
+
+    bindBulk({
+      root,
+      ctx,
+      after: async () => {
+        const recalculated = recalcFIFO(ctx.store.state);
+        await ctx.store.replaceCollection('outbounds', recalculated.outbounds);
+      }
     });
 
     host.addEventListener('click', async (e) => {
