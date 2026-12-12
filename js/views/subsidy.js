@@ -4,14 +4,14 @@
  */
 import {
   fmtDate, fmtNum, fmtQty, fmtEGP, fmtDays, daysKind, daysUntil, parseNum, todayISO,
-  supportAmount, collectionBreakdown, collectedNetForCert, certSupportTotal
+  supportAmount, collectionBreakdown, collectedNetForCert, certSupportTotal, addMonthsISO
 } from '../calc.js';
 import {
   SUBSIDY_STATUS, SHIPPING_TYPES, COLLECTION_METHODS, SUBSIDY_CURRENCIES, CUSTOMS_OFFICES, PORTS
 } from '../schema.js';
 import {
   icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce, importModal,
-  openModal, fieldsHTML, readForm
+  openModal, fieldsHTML, readForm, openDocsManager, docsBadges, openDoc, printHTML
 } from '../ui.js';
 
 const state = { tab: 'certs', q: '' };
@@ -269,13 +269,111 @@ function openCertForm(ctx, values = {}) {
 }
 
 /** عرض تفاصيل شهادة جمركية: الأصناف والتحصيلات. */
+/** استمارة تسوية ومطالبة دعم صادرات لشهادة واحدة — للطباعة ووضعها في الملف. */
+export function certSettlementDocument(cert, data) {
+  const items = cert.items || [];
+  const cols = (data.collections || []).filter((c) => String(c.certNo) === String(cert.certNo));
+  const support = certSupportTotal(cert);
+  const collected = collectedNetForCert(data.collections, cert.certNo);
+  const due3 = cert.inwardDate ? addMonthsISO(cert.inwardDate, 3) : '';
+  const itemName = (code) => {
+    const found = (data.subsidyItems || []).find((i) => String(i.code) === String(code) && String(i.year) === String(cert.certYear))
+      || (data.subsidyItems || []).find((i) => String(i.code) === String(code));
+    return found ? found.name : '';
+  };
+  const settings = data.settings || {};
+  const itemsTotalEGP = items.reduce((a, i) => a + parseNum(i.totalEGP), 0);
+  const itemsTotalForeign = items.reduce((a, i) => a + parseNum(i.totalForeign), 0);
+
+  return `
+    <div class="print-doc settlement-sheet">
+      <header class="print-head">
+        <div>
+          <h1>${esc(settings.org || '')}</h1>
+          <p>${esc(settings.dept || '')}</p>
+        </div>
+        <div class="print-meta">
+          <div>إقرار تسوية ومطالبة دعم صادرات</div>
+          <div>الشهادة: ${esc(cert.certNo || '')} — تاريخ الطباعة: ${esc(fmtDate(todayISO()))}</div>
+        </div>
+      </header>
+
+      <div class="settle-meta">
+        <div><span>رقم التسلسل الداخلي</span><b>${esc(cert.fileNo || '—')}</b></div>
+        <div><span>سنة الشهادة</span><b>${esc(cert.certYear || '—')}</b></div>
+        <div><span>رقم الشهادة الجمركية</span><b>${esc(cert.certNo || '—')}</b></div>
+        <div><span>تاريخ الشهادة</span><b>${esc(fmtDate(cert.certDate))}</b></div>
+        <div><span>رقم الفاتورة والتاريخ</span><b>${esc(cert.invNo || '—')} (${esc(fmtDate(cert.invDate))})</b></div>
+        <div><span>العميل وبلد التصدير</span><b>${esc(cert.clientName || '—')} (${esc(cert.destCountry || '—')})</b></div>
+        <div><span>رقم بوليصة الشحن والخط</span><b>${esc(cert.blNo || '—')} (${esc(cert.shippingLine || '—')})</b></div>
+        <div><span>رقم الوارد وتاريخه</span><b>${esc(cert.inwardNo || '—')} (${esc(fmtDate(cert.inwardDate))})</b></div>
+        <div><span>تاريخ الاستحقاق (+3 شهور من الوارد)</span><b>${esc(fmtDate(due3))}</b></div>
+        <div><span>نهاية المهلة القانونية</span><b>${esc(fmtDate(cert.deadlineDate))}</b></div>
+        <div><span>العملة وسعر الصرف</span><b>${esc(cert.currency || '')} — ${fmtNum(cert.exchangeRate)}</b></div>
+        <div><span>حالة الملف</span><b>${esc(cert.status || '—')}</b></div>
+      </div>
+
+      <div class="section-title">أصناف الشهادة</div>
+      <table class="data">
+        <thead><tr><th>كود الصنف</th><th>اسم الصنف</th><th>الكمية (طن)</th><th>القيمة بالعملة</th><th>القيمة (ج.م)</th><th>مكون محلي %</th><th>نسبة الدعم %</th><th>الدعم (ج.م)</th></tr></thead>
+        <tbody>
+          ${items.length ? items.map((i) => `<tr>
+            <td>${esc(i.code || '')}</td>
+            <td>${esc(itemName(i.code))}</td>
+            <td class="num">${fmtQty(i.netTon)}</td>
+            <td class="num">${fmtNum(i.totalForeign)}</td>
+            <td class="num">${fmtNum(i.totalEGP)}</td>
+            <td class="num">${fmtNum(i.localPercent)}</td>
+            <td class="num">${fmtNum(i.supportPercent)}</td>
+            <td class="num">${fmtNum(i.supportAmount)}</td>
+          </tr>`).join('') : `<tr><td colspan="8" style="text-align:center">لا توجد أصناف</td></tr>`}
+        </tbody>
+        <tfoot><tr>
+          <td colspan="3">الإجماليات</td>
+          <td class="num">${fmtNum(itemsTotalForeign)}</td>
+          <td class="num">${fmtNum(itemsTotalEGP)}</td>
+          <td></td><td></td>
+          <td class="num">${fmtNum(support)}</td>
+        </tr></tfoot>
+      </table>
+
+      <div class="section-title">التحصيلات</div>
+      <table class="data">
+        <thead><tr><th>التاريخ</th><th>الطريقة</th><th>الشيك / الإيصال</th><th>البنك</th><th>القيمة</th><th>الخصومات</th><th>صافي المحصل</th></tr></thead>
+        <tbody>
+          ${cols.length ? cols.map((c) => `<tr>
+            <td>${esc(fmtDate(c.date))}</td>
+            <td>${esc(c.method || '')}</td>
+            <td>${esc(c.chequeNo || '')}</td>
+            <td>${esc(c.bankName || '')}</td>
+            <td class="num">${fmtNum(c.amount)}</td>
+            <td class="num">${fmtNum(collectionBreakdown(c).deductions)}</td>
+            <td class="num">${fmtNum(collectionBreakdown(c).netAmount)}</td>
+          </tr>`).join('') : `<tr><td colspan="7" style="text-align:center">لا توجد تحصيلات</td></tr>`}
+        </tbody>
+      </table>
+
+      <div class="settle-summary">
+        <div><span>إجمالي الدعم المستحق</span><b>${fmtEGP(support)}</b></div>
+        <div><span>إجمالي صافي المحصل</span><b>${fmtEGP(collected)}</b></div>
+        <div><span>المتبقي</span><b>${fmtEGP(Math.max(0, support - collected))}</b></div>
+      </div>
+
+      <div class="settle-sign">
+        <div>المعد: ${esc(settings.preparedBy || '....................')}</div>
+        <div>المراجع: ....................</div>
+        <div>مدير الإدارة: ....................</div>
+      </div>
+    </div>`;
+}
+
 function openCertView(ctx, cert) {
   const data = ctx.data;
   const items = cert.items || [];
   const cols = (data.collections || []).filter((c) => String(c.certNo) === String(cert.certNo));
   const support = certSupportTotal(cert);
   const collected = collectedNetForCert(data.collections, cert.certNo);
-  openModal({
+  const view = openModal({
     title: `الشهادة الجمركية ${cert.certNo}`,
     wide: true,
     body: `
@@ -317,8 +415,31 @@ function openCertView(ctx, cert) {
         ],
         rows: cols,
         empty: 'لا توجد تحصيلات مسجلة'
-      })}`,
-    footer: `<button class="btn btn-ghost" data-close>إغلاق</button>`
+      })}
+      <div class="section-title" style="margin-top:16px">مستندات الشهادة</div>
+      <div id="cert-docs" class="row">${docsBadges(cert.docs)}</div>
+      <button class="btn btn-ghost btn-sm" id="cert-docs-btn" style="margin-top:8px">${icon('file', 16)} إدارة المستندات</button>`,
+    footer: `<button class="btn btn-primary" data-print-settle>${icon('print', 16)} طباعة استمارة التسوية</button>
+             <button class="btn btn-ghost" data-close>إغلاق</button>`
+  });
+
+  view.root.querySelector('#cert-docs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-open-doc]');
+    if (b) openDoc((cert.docs || [])[Number(b.dataset.openDoc)]);
+  });
+  view.root.querySelector('#cert-docs-btn').addEventListener('click', () => {
+    openDocsManager({
+      title: `مستندات الشهادة ${cert.certNo}`,
+      docs: cert.docs || [],
+      onSave: async (list) => {
+        await ctx.store.update('subsidyCerts', cert.id, { docs: list });
+        toast('تم حفظ المستندات', 'ok');
+        ctx.refresh();
+      }
+    });
+  });
+  view.root.querySelector('[data-print-settle]').addEventListener('click', () => {
+    printHTML(certSettlementDocument(cert, data), `استمارة تسوية ${cert.certNo}`);
   });
 }
 
@@ -727,7 +848,9 @@ export default {
             { label: 'البنك', render: (r) => esc(r.bankName || '—') },
             { label: 'تاريخ التحويل', render: (r) => esc(fmtDate(r.transferDate)) },
             { label: 'تاريخ الاستلام', render: (r) => esc(fmtDate(r.receivedDate)) },
+            { label: 'المستندات', render: (r) => `<span class="small">${(r.docs || []).length ? `${(r.docs || []).length} مستند` : '—'}</span>` },
             { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
+                <button class="btn btn-ghost btn-sm" data-docs="${esc(r.id)}">مستندات</button>
                 <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
                 <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
               </div>` }
@@ -795,12 +918,24 @@ export default {
     q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); }, 220));
 
     host.addEventListener('click', async (e) => {
-      const target = e.target.closest('[data-edit],[data-del],[data-view],[data-edit-client],[data-del-client],[data-edit-item],[data-del-item],[data-add]');
+      const target = e.target.closest('[data-edit],[data-del],[data-view],[data-docs],[data-edit-client],[data-del-client],[data-edit-item],[data-del-item],[data-add]');
       if (!target) return;
       const d = target.dataset;
       if (d.add === 'client') return openClientForm(ctx);
       if (d.add === 'item') return openItemForm(ctx);
       if (d.view) openCertView(ctx, data.subsidyCerts.find((c) => c.id === d.view));
+      if (d.docs) {
+        const row = (data.transfers || []).find((t) => t.id === d.docs);
+        openDocsManager({
+          title: `مستندات التحويل ${row.clientName || ''}`,
+          docs: row.docs || [],
+          onSave: async (list) => {
+            await ctx.store.update('transfers', row.id, { docs: list });
+            toast('تم حفظ المستندات', 'ok');
+            ctx.refresh();
+          }
+        });
+      }
       if (d.edit) openCertForm(ctx, data.subsidyCerts.find((c) => c.id === d.edit));
       if (d.editClient) openClientForm(ctx, data.subsidyClients.find((c) => c.id === d.editClient));
       if (d.editItem) openItemForm(ctx, data.subsidyItems.find((c) => c.id === d.editItem));

@@ -13,9 +13,10 @@ import costs from './views/costs.js';
 import hs from './views/hs.js';
 import subsidy from './views/subsidy.js';
 import reports from './views/reports.js';
+import query from './views/query.js';
 import settings from './views/settings.js';
 
-const VIEWS = { dashboard, shipments, inbounds, boms, outbounds, costs, hs, subsidy, reports, settings };
+const VIEWS = { dashboard, shipments, inbounds, boms, outbounds, costs, hs, subsidy, query, reports, settings };
 
 const NAV = [
   { id: 'dashboard', label: 'لوحة المتابعة', icon: 'dashboard' },
@@ -26,6 +27,7 @@ const NAV = [
   { id: 'costs', label: 'العهد والتكاليف', icon: 'wallet' },
   { id: 'hs', label: 'البنود الجمركية', icon: 'tag' },
   { id: 'subsidy', label: 'دعم الصادرات', icon: 'money' },
+  { id: 'query', label: 'استعلام', icon: 'search' },
   { id: 'reports', label: 'التقارير', icon: 'chart' },
   { id: 'settings', label: 'الإعدادات', icon: 'gear' }
 ];
@@ -79,7 +81,7 @@ function renderNav() {
       ${icon(item.icon, 20)}<span>${esc(item.label.replace('شهادات ', ''))}</span>
       ${id === 'dashboard' && counts.alerts ? '<span class="dot"></span>' : ''}
     </a>`;
-  }).join('') + `<a href="#/settings" data-more class="${['costs', 'hs', 'subsidy', 'reports', 'settings', 'boms'].includes(activeId) ? 'is-active' : ''}">
+  }).join('') + `<a href="#/settings" data-more class="${['costs', 'hs', 'subsidy', 'query', 'reports', 'settings', 'boms'].includes(activeId) ? 'is-active' : ''}">
       ${icon('more', 20)}<span>المزيد</span></a>`;
 }
 
