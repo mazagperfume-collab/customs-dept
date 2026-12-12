@@ -245,7 +245,7 @@ function reportTable(report) {
     </div>`;
 }
 
-function printableHTML(report) {
+export function reportDocument(report) {
   return `
     <div class="print-doc">
       <header class="print-head">
@@ -283,7 +283,7 @@ export default {
         toast('لا توجد بيانات في هذا التقرير', 'err');
         return;
       }
-      printHTML(printableHTML(report), report.title);
+      printHTML(reportDocument(report), report.title);
     }
     if (action === 'excel') {
       const rows = [[report.title], [`السنة: ${report.year}`], [], report.headers, ...report.rows, ...(report.totals || [])];
