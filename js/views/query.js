@@ -1,12 +1,12 @@
 /**
- * شاشة استعلام موحّدة: الشهادات الجمركية، شهادات الوارد، والشحنات — سنة، حالة،
- * وبحث نصي، مع طباعة وتصدير Excel. سجل موحّد يجمع الثلاثة في نتيجة واحدة.
+ * شاشة استعلام موحّدة على كل السجلات: الشهادات الجمركية، شهادات الوارد، الشحنات،
+ * التحصيلات، تحويلات العملاء، والعهد والتكاليف — سنة، فلتر، وبحث نصي، مع طباعة وExcel.
  */
 import {
   fmtDate, fmtNum, fmtQty, fmtDays, daysKind, daysUntil, parseNum,
-  certSupportTotal, collectedNetForCert, inboundStats
+  certSupportTotal, collectedNetForCert, inboundStats, collectionBreakdown, costTotals
 } from '../calc.js';
-import { SUBSIDY_STATUS, SHIPMENT_STATUS } from '../schema.js';
+import { SUBSIDY_STATUS, SHIPMENT_STATUS, COLLECTION_METHODS, CUSTODY_STATUS } from '../schema.js';
 import { icon, esc, pill, dash, dataTable, exportXLSX, printHTML, searchMatch, debounce } from '../ui.js';
 
 const state = { scope: 'certs', year: '', status: '', q: '' };
@@ -15,6 +15,9 @@ const SCOPES = [
   ['certs', 'الشهادات الجمركية'],
   ['inbounds', 'شهادات الوارد'],
   ['shipments', 'الشحنات'],
+  ['collections', 'التحصيلات'],
+  ['transfers', 'تحويلات العملاء'],
+  ['costs', 'العهد والتكاليف'],
   ['all', 'الكل (سجل موحّد)']
 ];
 
@@ -31,6 +34,9 @@ function yearOf(scope, row) {
   if (scope === 'certs') return String(row.certYear || '');
   if (scope === 'inbounds') return String(row.year || '');
   if (scope === 'shipments') return String(row.eta || '').slice(0, 4);
+  if (scope === 'collections') return String(row.date || '').slice(0, 4);
+  if (scope === 'transfers') return String(row.transferDate || '').slice(0, 4);
+  if (scope === 'costs') return String(row.date || '').slice(0, 4);
   return '';
 }
 
@@ -72,41 +78,73 @@ function shipmentRows(data) {
   }).sort((a, b) => String(a.eta || '').localeCompare(String(b.eta || '')));
 }
 
+function collectionRows(data) {
+  return (data.collections || []).filter((c) => {
+    if (state.year && String(c.date || '').slice(0, 4) !== state.year) return false;
+    if (state.status && c.method !== state.status) return false;
+    if (state.q) {
+      const hay = [c.certNo, c.method, c.chequeNo, c.bankName, c.notes, c.date].join(' ');
+      if (!searchMatch(hay, state.q)) return false;
+    }
+    return true;
+  }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+}
+
+function transferRows(data) {
+  return (data.transfers || []).filter((t) => {
+    if (state.year && String(t.transferDate || '').slice(0, 4) !== state.year) return false;
+    if (state.q) {
+      const hay = [t.clientName, (t.invoiceNos || []).join(' '), (t.certNos || []).join(' '), t.bankName, t.notes, t.councilFormNo].join(' ');
+      if (!searchMatch(hay, state.q)) return false;
+    }
+    return true;
+  }).sort((a, b) => String(b.transferDate || '').localeCompare(String(a.transferDate || '')));
+}
+
+function costRows(data) {
+  return (data.costs || []).filter((c) => {
+    if (state.year && String(c.date || '').slice(0, 4) !== state.year) return false;
+    if (state.status && c.st !== state.status) return false;
+    if (state.q) {
+      const hay = [c.sh, c.notes, c.date, c.cur].join(' ');
+      if (!searchMatch(hay, state.q)) return false;
+    }
+    return true;
+  }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+}
+
 /** سجل موحّد: كل السجلات في جدول واحد بأعمدة مشتركة. */
 function allRows(data) {
   const rows = [];
   certsRows(data).forEach((c) => rows.push({
-    kind: 'شهادة جمركية',
-    kindPill: 'primary',
-    ref: c.certNo,
-    year: c.certYear,
-    date: c.certDate,
-    party: c.clientName,
-    detail: [c.destCountry, c.invNo ? `فاتورة ${c.invNo}` : ''].filter(Boolean).join(' — '),
-    state: c.status,
-    href: '#/query'
+    kind: 'شهادة جمركية', kindPill: 'primary', ref: c.certNo, year: c.certYear, date: c.certDate,
+    party: c.clientName, detail: [c.destCountry, c.invNo ? `فاتورة ${c.invNo}` : ''].filter(Boolean).join(' — '),
+    state: c.status, href: '#/query'
   }));
   inboundRows(data).forEach((i) => rows.push({
-    kind: 'شهادة وارد',
-    kindPill: 'info',
-    ref: i.certNo,
-    year: i.year,
-    date: i.releaseDate,
-    party: i.supplierName,
-    detail: [i.materialName, i.customsOffice].filter(Boolean).join(' — '),
-    state: settlementLabel(data, i),
-    href: `#/inbounds/${i.id}`
+    kind: 'شهادة وارد', kindPill: 'info', ref: i.certNo, year: i.year, date: i.releaseDate,
+    party: i.supplierName, detail: [i.materialName, i.customsOffice].filter(Boolean).join(' — '),
+    state: settlementLabel(data, i), href: `#/inbounds/${i.id}`
   }));
   shipmentRows(data).forEach((s) => rows.push({
-    kind: 'شحنة',
-    kindPill: 'muted',
-    ref: s.code,
-    year: String(s.eta || '').slice(0, 4),
-    date: s.eta,
-    party: s.party,
-    detail: [s.port, s.acid ? `ACID ${s.acid}` : ''].filter(Boolean).join(' — '),
-    state: s.status,
-    href: `#/shipments/${s.id}`
+    kind: 'شحنة', kindPill: 'muted', ref: s.code, year: String(s.eta || '').slice(0, 4), date: s.eta,
+    party: s.party, detail: [s.port, s.acid ? `ACID ${s.acid}` : ''].filter(Boolean).join(' — '),
+    state: s.status, href: `#/shipments/${s.id}`
+  }));
+  collectionRows(data).forEach((c) => rows.push({
+    kind: 'تحصيل', kindPill: 'ok', ref: c.chequeNo || `شهادة ${c.certNo || ''}`, year: String(c.date || '').slice(0, 4), date: c.date,
+    party: c.bankName, detail: [c.method, `صافي ${fmtNum(collectionBreakdown(c).netAmount)}`].filter(Boolean).join(' — '),
+    state: 'محصل', href: '#/query'
+  }));
+  transferRows(data).forEach((t) => rows.push({
+    kind: 'تحويل عميل', kindPill: 'warn', ref: t.clientName, year: String(t.transferDate || '').slice(0, 4), date: t.transferDate,
+    party: t.bankName, detail: [(t.invoiceNos || []).length ? `فواتير ${(t.invoiceNos || []).join('، ')}` : '', `${fmtNum(t.amount)} ${t.currency || ''}`].filter(Boolean).join(' — '),
+    state: t.receivedDate ? 'مستلم' : 'قيد الاستلام', href: '#/query'
+  }));
+  costRows(data).forEach((c) => rows.push({
+    kind: 'عهدة وتكاليف', kindPill: 'danger', ref: c.sh, year: String(c.date || '').slice(0, 4), date: c.date,
+    party: '', detail: `إجمالي فعلي ${fmtNum(costTotals(c).total)} ج.م`,
+    state: c.st || '', href: '#/query'
   }));
   return rows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 }
@@ -169,6 +207,41 @@ const COLUMNS = {
     { label: 'الحالة', get: (r) => r.status || '', html: (r) => pill(r.status || '—', 'info') },
     { label: 'المخلص', get: (r) => r.broker || '' },
     { label: 'قيمة الفاتورة', get: (r) => `${fmtNum(r.invoiceValue)} ${r.currency || ''}`.trim(), num: true, raw: (r) => parseNum(r.invoiceValue) }
+  ],
+  collections: [
+    { label: 'م', get: (r, i) => i + 1, num: true },
+    { label: 'رقم الشهادة', get: (r) => r.certNo || '', html: (r) => `<span class="strong">${esc(r.certNo || '—')}</span>` },
+    { label: 'طريقة التحصيل', get: (r) => r.method || '' },
+    { label: 'الشيك / الإيصال', get: (r) => r.chequeNo || '' },
+    { label: 'البنك', get: (r) => r.bankName || '' },
+    { label: 'التاريخ', get: (r) => fmtDate(r.date) },
+    { label: 'القيمة المحصلة', get: (r) => parseNum(r.amount), num: true },
+    { label: 'إجمالي الخصومات', get: (r) => collectionBreakdown(r).deductions, num: true },
+    { label: 'صافي المحصل', get: (r) => collectionBreakdown(r).netAmount, num: true },
+    { label: 'ملاحظات', get: (r) => r.notes || '' }
+  ],
+  transfers: [
+    { label: 'م', get: (r, i) => i + 1, num: true },
+    { label: 'العميل', get: (r) => r.clientName || '', html: (r) => `<span class="strong">${esc(r.clientName || '—')}</span>` },
+    { label: 'أرقام الفواتير', get: (r) => (r.invoiceNos || []).join('، ') },
+    { label: 'أرقام الشهادات', get: (r) => (r.certNos || []).join('، ') },
+    { label: 'القيمة', get: (r) => parseNum(r.amount), num: true },
+    { label: 'العملة', get: (r) => r.currency || '' },
+    { label: 'البنك', get: (r) => r.bankName || '' },
+    { label: 'تاريخ التحويل', get: (r) => fmtDate(r.transferDate) },
+    { label: 'تاريخ الاستلام', get: (r) => fmtDate(r.receivedDate) },
+    { label: 'المستندات', get: (r) => ((r.docs || []).length ? `${(r.docs || []).length} مستند` : '') }
+  ],
+  costs: [
+    { label: 'م', get: (r, i) => i + 1, num: true },
+    { label: 'رقم الشحنة', get: (r) => r.sh || '', html: (r) => `<span class="strong">${esc(r.sh || '—')}</span>` },
+    { label: 'التاريخ', get: (r) => fmtDate(r.date) },
+    { label: 'قيمة الفاتورة', get: (r) => `${fmtNum(r.val)} ${r.cur || ''}`.trim(), num: true, raw: (r) => parseNum(r.val) },
+    { label: 'سعر الصرف', get: (r) => parseNum(r.fx), num: true },
+    { label: 'بالجنيه', get: (r) => costTotals(r).egp, num: true },
+    { label: 'الإجمالي الفعلي', get: (r) => costTotals(r).total, num: true },
+    { label: 'العهدة', get: (r) => r.st || '', html: (r) => pill(r.st || '—', r.st === 'تمت التسوية' ? 'ok' : r.st === 'معلقة' ? 'warn' : 'info') },
+    { label: 'ملاحظات', get: (r) => r.notes || '' }
   ],
   all: [
     { label: 'م', get: (r, i) => i + 1, num: true },
@@ -241,13 +314,49 @@ function totalsOf(scope, rows, data) {
       { label: 'تجاوزت فترة السماح', value: late, num: true }
     ];
   }
-  const certs = rows.filter((r) => r.kind === 'شهادة جمركية').length;
-  const inbs = rows.filter((r) => r.kind === 'شهادة وارد').length;
-  const ships = rows.filter((r) => r.kind === 'شحنة').length;
+  if (scope === 'collections') {
+    return rows.reduce((a, c) => {
+      const b = collectionBreakdown(c);
+      a[0].value += 1;
+      a[1].value += b.amount;
+      a[2].value += b.deductions;
+      a[3].value += b.netAmount;
+      return a;
+    }, [
+      { label: 'عدد التحصيلات', value: 0, num: true },
+      { label: 'إجمالي القيمة المحصلة', value: 0, num: true },
+      { label: 'إجمالي الخصومات', value: 0, num: true },
+      { label: 'صافي المحصل', value: 0, num: true }
+    ]);
+  }
+  if (scope === 'transfers') {
+    const clients = new Set(rows.map((t) => t.clientName).filter(Boolean)).size;
+    const certs = new Set(rows.flatMap((t) => t.certNos || [])).size;
+    return [
+      { label: 'عدد التحويلات', value: rows.length, num: true },
+      { label: 'عدد العملاء', value: clients, num: true },
+      { label: 'عدد الشهادات المرتبطة', value: certs, num: true }
+    ];
+  }
+  if (scope === 'costs') {
+    return rows.reduce((a, c) => {
+      const t = costTotals(c);
+      a[0].value += 1;
+      a[1].value += t.egp;
+      a[2].value += t.total;
+      if (c.st !== 'تمت التسوية') a[3].value += 1;
+      return a;
+    }, [
+      { label: 'عدد سجلات العهدة', value: 0, num: true },
+      { label: 'إجمالي بالجنيه', value: 0, num: true },
+      { label: 'إجمالي التكاليف الفعلية', value: 0, num: true },
+      { label: 'عهد غير مسواة', value: 0, num: true }
+    ]);
+  }
+  const counts = { 'شهادة جمركية': 0, 'شهادة وارد': 0, 'شحنة': 0, 'تحصيل': 0, 'تحويل عميل': 0, 'عهدة وتكاليف': 0 };
+  rows.forEach((r) => { counts[r.kind] = (counts[r.kind] || 0) + 1; });
   return [
-    { label: 'شهادات جمركية', value: certs, num: true },
-    { label: 'شهادات وارد', value: inbs, num: true },
-    { label: 'شحنات', value: ships, num: true },
+    ...Object.entries(counts).map(([label, value]) => ({ label, value, num: true })),
     { label: 'إجمالي السجلات', value: rows.length, num: true }
   ];
 }
@@ -261,11 +370,34 @@ function statusesFor(scope) {
   if (scope === 'certs') return SUBSIDY_STATUS;
   if (scope === 'inbounds') return INBOUND_STATUS;
   if (scope === 'shipments') return SHIPMENT_STATUS;
+  if (scope === 'collections') return COLLECTION_METHODS;
+  if (scope === 'costs') return CUSTODY_STATUS;
   return [];
 }
 
+function statusLabelFor(scope) {
+  if (scope === 'collections') return 'كل طرق التحصيل';
+  if (scope === 'costs') return 'كل حالات العهدة';
+  return 'كل الحالات';
+}
+
 function yearsFor(scope, data) {
-  const source = scope === 'certs' ? (data.subsidyCerts || []) : scope === 'inbounds' ? (data.inbounds || []) : (data.shipments || []);
+  if (scope === 'all') {
+    const all = [...(data.subsidyCerts || []), ...(data.inbounds || []), ...(data.shipments || []),
+      ...(data.collections || []), ...(data.transfers || []), ...(data.costs || [])];
+    return [...new Set(all.map((r) => {
+      const s = String(r.certYear || r.year || r.eta || r.date || r.transferDate || '');
+      return s.slice(0, 4);
+    }).filter(Boolean))].sort();
+  }
+  const source = {
+    certs: data.subsidyCerts,
+    inbounds: data.inbounds,
+    shipments: data.shipments,
+    collections: data.collections,
+    transfers: data.transfers,
+    costs: data.costs
+  }[scope] || [];
   return [...new Set(source.map((r) => yearOf(scope, r)).filter(Boolean))].sort();
 }
 
@@ -273,6 +405,9 @@ function rowsFor(scope, data) {
   if (scope === 'certs') return certsRows(data);
   if (scope === 'inbounds') return inboundRows(data);
   if (scope === 'shipments') return shipmentRows(data);
+  if (scope === 'collections') return collectionRows(data);
+  if (scope === 'transfers') return transferRows(data);
+  if (scope === 'costs') return costRows(data);
   return allRows(data);
 }
 
@@ -283,7 +418,7 @@ function queryDocument(scope, rows, data, totals) {
   const cols = COLUMNS[scope];
   const filters = [
     state.year ? `السنة: ${state.year}` : 'كل السنوات',
-    state.status ? `الحالة: ${state.status}` : 'كل الحالات',
+    state.status ? `الفلتر: ${state.status}` : statusLabelFor(scope),
     state.q ? `بحث: ${state.q}` : ''
   ].filter(Boolean).join(' — ');
   const cls = cols.length >= 10 ? ' compact' : '';
@@ -324,7 +459,7 @@ function queryDocument(scope, rows, data, totals) {
 
 export default {
   title: 'استعلام',
-  subtitle: 'بحث واحد في الشهادات الجمركية وشهادات الوارد والشحنات',
+  subtitle: 'بحث واحد في كل السجلات: الشهادات، الشحنات، التحصيلات، التحويلات، والعهد',
 
   actions() {
     return `<button class="btn btn-ghost btn-sm" data-action="print">${icon('print', 16)} طباعة / PDF</button>
@@ -365,12 +500,12 @@ export default {
           </div>
           <div class="filters">
             <div class="search-wrap">${icon('search', 16)}
-              <input id="q-text" type="search" placeholder="رقم، اسم، فاتورة، بوليصة، ACID" value="${esc(state.q)}">
+              <input id="q-text" type="search" placeholder="رقم، اسم، فاتورة، بوليصة، ACID، شيك، شحنة" value="${esc(state.q)}">
             </div>
             <select id="q-year"><option value="">كل السنوات</option>
               ${years.map((y) => `<option value="${esc(y)}" ${state.year === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}
             </select>
-            ${statuses.length ? `<select id="q-status"><option value="">كل الحالات</option>
+            ${statuses.length ? `<select id="q-status"><option value="">${esc(statusLabelFor(scope))}</option>
               ${statuses.map((s) => `<option value="${esc(s)}" ${state.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
             </select>` : ''}
           </div>

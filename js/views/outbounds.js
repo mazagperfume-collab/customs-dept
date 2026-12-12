@@ -7,7 +7,8 @@ import {
 } from '../calc.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, openModal, confirmAction, toast,
-  exportXLSX, searchMatch, debounce, bindBulk, importModal, downloadTemplate
+  exportXLSX, searchMatch, debounce, bindBulk, importModal, downloadTemplate,
+  openDocsManager, docsBadges, openDoc
 } from '../ui.js';
 import { toISODate } from '../store.js';
 
@@ -235,6 +236,19 @@ function filtered(data) {
   }).sort((a, b) => String(a.exportDate || '').localeCompare(String(b.exportDate || '')));
 }
 
+export function openOutboundDocs(ctx, row) {
+  if (!row) return;
+  openDocsManager({
+    title: `مستندات شهادة الصادر ${row.certNo || ''}`,
+    docs: row.docs || [],
+    onSave: async (list) => {
+      await ctx.store.update('outbounds', row.id, { docs: list });
+      toast('تم حفظ المستندات', 'ok');
+      ctx.refresh();
+    }
+  });
+}
+
 /**
  * استيراد شهادات صادر من Excel: كل صف صنف، والصفوف التي تحمل نفس رقم الصادر والسنة
  * تُجمَّع في شهادة واحدة، ثم تُسوَّى FIFO كما لو أُدخلت من النموذج.
@@ -441,6 +455,7 @@ export default {
           }
         },
         { label: 'التسوية', render: (r) => (r.allocations || []).length ? pill('مسواة FIFO', 'ok') : pill('بدون تسوية', 'warn') },
+        { label: 'مستندات', align: 'end', render: (r) => `<button class="btn btn-ghost btn-sm" data-docs="${esc(r.id)}">${(r.docs || []).length ? `${(r.docs || []).length} ملف` : 'إضافة'}</button>` },
         { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
             <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
             <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
@@ -467,6 +482,12 @@ export default {
     table.addEventListener('click', async (e) => {
       const edit = e.target.closest('[data-edit]');
       const del = e.target.closest('[data-del]');
+      const docsBtn = e.target.closest('[data-docs]');
+      if (docsBtn) {
+        e.stopPropagation();
+        openOutboundDocs(ctx, data.outbounds.find((o) => o.id === docsBtn.dataset.docs));
+        return;
+      }
       if (edit) {
         e.stopPropagation();
         openOutboundForm(ctx, data.outbounds.find((o) => o.id === edit.dataset.edit));
@@ -508,6 +529,7 @@ function renderOutboundDetail(root, ctx, id) {
     <div class="row between" style="margin-bottom:12px">
       <a class="btn btn-ghost btn-sm" href="#/outbounds">← رجوع لشهادات الصادر</a>
       <div class="row">
+        <button class="btn btn-ghost btn-sm" data-act="docs">${icon('file', 16)} المستندات${(out.docs || []).length ? ` (${(out.docs || []).length})` : ''}</button>
         <button class="btn btn-ghost btn-sm" data-act="edit">${icon('edit', 16)} تعديل</button>
         <button class="btn btn-ghost btn-sm" data-act="print">${icon('print', 16)} طباعة</button>
       </div>
@@ -556,12 +578,26 @@ function renderOutboundDetail(root, ctx, id) {
         })}
       </div>
     </div>
+
+    <div class="card">
+      <div class="card-head"><h2>مستندات الشهادة</h2><span class="hint">${(out.docs || []).length} مستند</span></div>
+      <div class="card-body">
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${docsBadges(out.docs)}
+          <button class="btn btn-ghost btn-sm" data-act="docs">${icon('file', 16)} إدارة المستندات</button>
+        </div>
+      </div>
+    </div>
   `;
 
   root.addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]');
     if (!act) return;
     if (act.dataset.act === 'edit') openOutboundForm(ctx, out);
+    if (act.dataset.act === 'docs') openOutboundDocs(ctx, out);
     if (act.dataset.act === 'print') window.print();
+  });
+
+  root.querySelectorAll('[data-open-doc]').forEach((b) => {
+    b.addEventListener('click', () => openDoc((out.docs || [])[Number(b.dataset.openDoc)]));
   });
 }

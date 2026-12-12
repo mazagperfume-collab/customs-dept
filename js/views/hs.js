@@ -2,7 +2,7 @@
  * قاعدة البنود الجمركية + حاسبة تقدير الضريبة الجمركية والقيمة المضافة.
  */
 import { fmtNum, fmtEGP, parseNum } from '../calc.js';
-import { icon, esc, dash, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch } from '../ui.js';
+import { icon, esc, dash, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch, bindBulk } from '../ui.js';
 
 const state = { q: '' };
 
@@ -103,8 +103,12 @@ export default {
           </div>` }
       ],
       rows,
+      selectable: true,
+      bulkCollection: 'hs',
+      bulkNoun: 'بند جمركي',
       empty: 'لا توجد بنود جمركية مسجلة'
     });
+    bindBulk({ root, ctx });
 
     host.addEventListener('click', async (e) => {
       const edit = e.target.closest('[data-edit]');

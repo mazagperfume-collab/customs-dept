@@ -3,7 +3,7 @@
  */
 import { costTotals, fmtDate, fmtNum, fmtEGP, parseNum, todayISO } from '../calc.js';
 import { COST_FIELDS, CUSTODY_STATUS, CURRENCIES } from '../schema.js';
-import { icon, esc, pill, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch } from '../ui.js';
+import { icon, esc, pill, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch, bindBulk } from '../ui.js';
 
 const state = { q: '', st: '' };
 
@@ -111,8 +111,12 @@ export default {
           </div>` }
       ],
       rows,
+      selectable: true,
+      bulkCollection: 'costs',
+      bulkNoun: 'سجل عهدة',
       empty: 'لا توجد سجلات عهدة'
     });
+    bindBulk({ root, ctx });
 
     host.addEventListener('click', async (e) => {
       const edit = e.target.closest('[data-edit]');

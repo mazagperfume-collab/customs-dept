@@ -11,8 +11,8 @@ import { icon, esc, printHTML, exportXLSX, toast } from '../ui.js';
 const REPORTS = [
   { id: 'certs_single_line', label: 'تقرير سجل الشهادات الجمركية الإجمالي' },
   { id: 'certs_single_line_no_support', label: 'تقرير سجل الشهادات الجمركية الإجمالي بدون القيمة المستحقة' },
-  { id: 'status_financial', label: 'تقرير موقف التجهيز والتقديم وتواريخ الاستحقاق ومتحصلات الاسترداد' },
-  { id: 'master_summary', label: 'التقرير المجمع الشامل' },
+  { id: 'status_financial', label: 'تقرير موقف التجهيز والتقديم (مع استحقاق 3 شهور ومتحصلات الاسترداد)' },
+  { id: 'master_summary', label: 'التقرير المجمع الشامل (مع إمكانية تحديد سنة محددة)' },
   { id: 'yearly_comparison', label: 'مقارنة سنوية سريعة بين السنوات المالية' },
   { id: 'comprehensive', label: 'التقرير الشامل لدعم الصادرات' },
   { id: 'reconciliation', label: 'كشف المطابقة والرقابة المالية' },
@@ -27,6 +27,14 @@ const state = { type: 'master', year: '' };
 
 function yearOf(dateStr) {
   return dateStr ? String(dateStr).slice(0, 4) : '';
+}
+
+/** تنسيق مطابق لصفحته القديمة: أرقام بثلاث خانات عشرية كحد أقصى، ونسب بدون أصفار زائدة. */
+function hisMoney(n) {
+  return (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 3 });
+}
+function hisPct(n) {
+  return `${Number((Number(n) || 0).toFixed(2))}%`;
 }
 
 export function buildReport(type, data, opts = {}) {
@@ -201,52 +209,82 @@ export function buildReport(type, data, opts = {}) {
   }
 
   if (type === 'certs_single_line' || type === 'certs_single_line_no_support') {
-    const noSupport = type === 'certs_single_line_no_support';
-    const rows = (data.subsidyCerts || []).filter((c) => !year || String(c.certYear) === year);
-    const headers = ['م', 'رقم التسلسل', 'السنة', 'رقم الشهادة', 'تاريخ الشهادة', 'نهاية المهلة', 'العميل', 'بلد التصدير',
-      'رقم الفاتورة', 'تاريخ الفاتورة', 'رقم الطلبية', 'العملة', 'قيمة الشهادة بالعملة', 'قيمة الشهادة (ج.م)',
-      'كمية الشهادة (طن)', 'كمية الفاتورة (طن)', 'بوليصة الشحن', 'كمية البوليصة (طن)', 'فرق الكمية (طن)',
-      'نظام الشحن', 'الجمرك', 'ميناء الشحن', 'رقم الوارد', 'تاريخ الوارد', 'استمارة المجلس',
-      'عدد الأصناف', 'كمية الأصناف (طن)', 'قيمة الأصناف بالعملة', 'قيمة الأصناف (ج.م)'];
-    if (!noSupport) headers.push('سعر الصرف', 'الدعم المستحق (ج.م)', 'المحصل (ج.م)');
-    headers.push('الحالة');
+    // مطابق لتقرير صفحته القديمة: نفس الأعمدة ونفس ترتيبها، والفرق بين النسختين
+    // هو ثلاث خانات فقط (المكون المحلي ونسبة الدعم والدعم المستحق).
+    const withRates = type === 'certs_single_line';
+    const all = data.subsidyCerts || [];
+    const rows = all.filter((c) => !year || String(c.certYear) === year);
 
-    const body = rows.map((c, idx) => {
+    const blStats = (cert) => {
+      const bl = String(cert.blNo || '').trim().toLowerCase();
+      const group = bl ? all.filter((c) => String(c.blNo || '').trim().toLowerCase() === bl) : [cert];
+      const totalCertsTon = group.reduce((sum, c) => sum + parseNum(c.totNetTon), 0);
+      const maxBlTon = group.reduce((max, c) => Math.max(max, parseNum(c.blNetTon)), 0);
+      const blTotalTon = maxBlTon > 0 ? maxBlTon : parseNum(cert.blNetTon);
+      return { blTotalTon, totalCertsTon, diffTon: Math.round((blTotalTon - totalCertsTon) * 1000) / 1000 };
+    };
+
+    const headers = ['رقم التسلسل', 'سنة الشهادة', 'رقم الشهادة', 'تاريخ الشهادة', 'نهاية المهلة',
+      'قيمة الشهادة بالعملة', 'كمية الشهادة طن', 'رقم الفاتورة', 'تاريخ الفاتورة', 'رقم الطلبية',
+      'اسم العميل', 'بلد التصدير', 'كمية الفاتورة طن', 'قيمة الفاتورة بالعملة', 'نوع العملة',
+      'سعر الصرف للعملة', 'قيمة الفاتورة مصري', 'نظام الشحن', 'الجمرك', 'ميناء الشحن',
+      'رقم بوليصة الشحن', 'تاريخ البوليصة', 'الخط الملاحي', 'كمية البوليصة',
+      'إجمالي كمية الشهادات المشتركة', 'فرق الكمية الفعلي', 'كمية الصنف طن', 'قيمة الصنف عملة',
+      'قيمة الصنف مصري', 'رقم الوارد', 'تاريخ الوارد'];
+    if (withRates) headers.push('مكون محلي', 'نسبة الدعم', 'الدعم المستحق');
+    headers.push('الحالة', 'المستندات');
+
+    const body = rows.map((c) => {
       const items = c.items || [];
-      const row = [idx + 1, c.fileNo, c.certYear, c.certNo, fmtDate(c.certDate), fmtDate(c.deadlineDate), c.clientName, c.destCountry,
-        c.invNo, fmtDate(c.invDate), c.orderNo, c.currency, fmtNum(c.totInvForeign), fmtNum(c.totInvEGP),
-        fmtQty(c.totNetTon), fmtQty(c.invQtyForeign), c.blNo, fmtQty(c.blNetTon), fmtQty(c.diffTon),
-        c.shippingType, c.customOffice, c.shippingPort, c.inwardNo, fmtDate(c.inwardDate), c.councilFormNo,
-        String(items.length), fmtQty(items.reduce((a, i) => a + parseNum(i.netTon), 0)),
-        fmtNum(items.reduce((a, i) => a + parseNum(i.totalForeign), 0)),
-        fmtNum(items.reduce((a, i) => a + parseNum(i.totalEGP), 0))];
-      if (!noSupport) {
-        row.push(fmtNum(c.exchangeRate), fmtNum(certSupportTotal(c)), fmtNum(collectedNetForCert(data.collections, c.certNo)));
-      }
-      row.push(c.status);
+      const exRate = parseNum(c.exchangeRate);
+      const egpOf = (i) => parseNum(i.totalEGP) || parseNum(i.totalForeign) * exRate;
+      const invValEgp = parseNum(c.totInvEGP) || parseNum(c.totInvForeign) * exRate;
+      const itemsEgpSum = items.reduce((a, i) => a + egpOf(i), 0);
+      const supportSum = certSupportTotal(c);
+      const weightedLocal = itemsEgpSum > 0
+        ? items.reduce((a, i) => a + parseNum(i.localPercent) * egpOf(i), 0) / itemsEgpSum
+        : (items.length ? parseNum(items[0].localPercent) : 0);
+      const weightedSupport = itemsEgpSum > 0
+        ? (supportSum / itemsEgpSum) * 100
+        : (items.length ? parseNum(items[0].supportPercent) : 0);
+      const bl = blStats(c);
+      const row = [c.fileNo, c.certYear, c.certNo, fmtDate(c.certDate), fmtDate(c.deadlineDate),
+        hisMoney(c.totInvForeign), fmtQty(c.totNetTon), c.invNo, fmtDate(c.invDate), c.orderNo,
+        c.clientName, c.destCountry, fmtQty(c.invQtyForeign), hisMoney(c.invValForeign), c.currency,
+        hisMoney(exRate), hisMoney(invValEgp), c.shippingType, c.customOffice, c.shippingPort,
+        c.blNo, fmtDate(c.blDate), c.shippingLine, fmtQty(bl.blTotalTon), fmtQty(bl.totalCertsTon), fmtQty(bl.diffTon),
+        fmtQty(items.reduce((a, i) => a + parseNum(i.netTon), 0)),
+        hisMoney(items.reduce((a, i) => a + parseNum(i.totalForeign), 0)),
+        hisMoney(itemsEgpSum), c.inwardNo, fmtDate(c.inwardDate)];
+      if (withRates) row.push(hisPct(weightedLocal), hisPct(weightedSupport), hisMoney(supportSum));
+      row.push(c.status, (c.docs || []).map((d) => d.name || d.url || '').filter(Boolean).join(' | ') || 'لا يوجد');
       return row;
     });
+
+    const totalsRow = (() => {
+      const t = new Array(headers.length).fill('');
+      const sum = (fn) => rows.reduce((a, c) => a + fn(c), 0);
+      const itemsOf = (c) => c.items || [];
+      t[0] = 'الإجمالي العام:';
+      t[3] = `${rows.length} شهادة`;
+      t[6] = fmtQty(sum((c) => parseNum(c.totNetTon)));
+      t[12] = fmtQty(sum((c) => parseNum(c.invQtyForeign)));
+      t[16] = hisMoney(sum((c) => parseNum(c.totInvEGP) || parseNum(c.totInvForeign) * parseNum(c.exchangeRate)));
+      t[23] = fmtQty(sum((c) => blStats(c).blTotalTon));
+      t[24] = fmtQty(sum((c) => blStats(c).totalCertsTon));
+      t[25] = fmtQty(sum((c) => blStats(c).diffTon));
+      t[26] = fmtQty(sum((c) => itemsOf(c).reduce((a, i) => a + parseNum(i.netTon), 0)));
+      t[28] = hisMoney(sum((c) => itemsOf(c).reduce((a, i) => a + (parseNum(i.totalEGP) || parseNum(i.totalForeign) * parseNum(c.exchangeRate)), 0)));
+      if (withRates) t[31] = hisMoney(sum((c) => certSupportTotal(c)));
+      return t;
+    })();
+
     return {
       ...base,
-      title: noSupport ? 'تقرير سجل الشهادات الجمركية الإجمالي بدون القيمة المستحقة' : 'تقرير سجل الشهادات الجمركية الإجمالي',
+      title: withRates ? 'تقرير سجل الشهادات الجمركية الإجمالي' : 'تقرير سجل الشهادات الجمركية الإجمالي بدون القيمة المستحقة',
       headers,
       rows: body,
-      totals: [(() => {
-        const t = new Array(headers.length).fill('');
-        const sum = (fn) => rows.reduce((a, c) => a + fn(c), 0);
-        t[0] = 'الإجماليات';
-        t[3] = `${rows.length} شهادة`;
-        t[12] = fmtNum(sum((c) => parseNum(c.totInvForeign)));
-        t[13] = fmtNum(sum((c) => parseNum(c.totInvEGP)));
-        t[14] = fmtQty(sum((c) => parseNum(c.totNetTon)));
-        t[26] = fmtQty(sum((c) => (c.items || []).reduce((x, i) => x + parseNum(i.netTon), 0)));
-        t[28] = fmtNum(sum((c) => (c.items || []).reduce((x, i) => x + parseNum(i.totalEGP), 0)));
-        if (!noSupport) {
-          t[30] = fmtNum(sum((c) => certSupportTotal(c)));
-          t[31] = fmtNum(sum((c) => collectedNetForCert(data.collections, c.certNo)));
-        }
-        return t;
-      })()]
+      totals: [totalsRow]
     };
   }
 
