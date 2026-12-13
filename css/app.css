@@ -573,5 +573,6 @@ table.data td .small { line-height: 1.4; }
 .cert-audit-list > li { padding: 7px 0 10px; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; }
 .cert-audit-list > li:last-child { border-bottom: 0; }
 .cert-audit-list ul { padding-inline-start: 1.3em; }
+.cert-audit-date { display: inline-block; white-space: nowrap; }
 .cert-audit-value { white-space: pre-wrap; }
 .cert-audit-error { color: var(--danger); margin-top: 6px; }

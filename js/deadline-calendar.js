@@ -69,7 +69,7 @@ export function openDeadlineCalendar(data) {
   if (!events.length) { toast('لا توجد مواعيد ضمان أو مهل صالحة للتصدير.'); return; }
   const { root, close } = openModal({
     title: 'تصدير المهل للتقويم',
-    body: `<p>هيتنزّل ملف ICS فيه ${events.length} موعد ليوم كامل، مع تنبيهات قبل الموعد بـ ٣٠ و١٥ و٧ أيام.</p>
+    body: `<p>هيتنزّل ملف ICS فيه ${events.length} موعد ليوم كامل، مع تنبيهات قبل الموعد بـ&nbsp;٣٠ و١٥ و٧ أيام.</p>
       <p class="small muted" style="margin-top:10px">الملف نسخة من المواعيد الحالية. استورده في تقويم منفصل؛ لما المواعيد تتغيّر امسح النسخة القديمة من التقويم المنفصل قبل استيراد الجديدة. بعد الاستيراد اتأكد إن التنبيهات ظهرت، لأن بعض تطبيقات التقويم ما بتنقلهاش من الملف.</p>`,
     footer: `<button class="btn btn-primary" type="button" data-download-ics>${icon('download')} تنزيل ملف ICS</button>
       <button class="btn btn-ghost" type="button" data-close>إلغاء</button>`

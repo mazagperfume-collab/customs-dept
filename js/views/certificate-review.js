@@ -2,6 +2,8 @@
 import { certificateHistory, certificateLocked } from '../certificate-audit.js';
 import { esc, icon, openModal } from '../ui.js';
 
+const auditValue = (val) => `<bdi${/^\d{4}-\d{2}-\d{2}$/.test(val) ? ' class="cert-audit-date"' : ''}>${esc(val || 'غير مسجل')}</bdi>`;
+
 function timestamp(at) {
   const date = new Date(at);
   if (!Number.isFinite(date.getTime())) return 'تاريخ غير متاح';
@@ -20,7 +22,7 @@ export function showAudit(record) {
         <div class="small muted">${esc(timestamp(e.at))} بتوقيت القاهرة · ${esc(e.by || 'الاسم غير مسجل')}</div>
         ${e.reason ? `<p class="cert-audit-value">السبب: ${esc(e.reason)}</p>` : ''}
         ${Array.isArray(e.changes) && e.changes.length ? `<ul>${e.changes.map((change) => `
-          <li><strong>${esc(change.field)}:</strong> من <bdi>${esc(change.from || 'غير مسجل')}</bdi> إلى <bdi>${esc(change.to || 'غير مسجل')}</bdi></li>`).join('')}</ul>` : ''}
+          <li><strong>${esc(change.field)}:</strong> من ${auditValue(change.from)} إلى ${auditValue(change.to)}</li>`).join('')}</ul>` : ''}
       </li>`).join('')}</ol>`,
     footer: '<button class="btn btn-ghost" type="button" data-close>إغلاق</button>'
   });
