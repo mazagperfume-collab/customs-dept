@@ -1,4 +1,5 @@
 /** Relates records explicitly. Candidate matches are never written automatically. */
+import { inboundAutofillPatch, inboundFromShipment } from '../acid-autofill.js';
 import { esc, icon, openModal, toast } from '../ui.js';
 
 const shipmentRoute = (id) => `#/shipments/${encodeURIComponent(id)}`;
@@ -91,7 +92,7 @@ function openPicker(ctx, { shipment = null, inbound = null, immediateClear = fal
     const target = expected.shipId ? ctx.store.find('shipments', expected.shipId) : null;
     selection.innerHTML = `<strong>شهادة وارد <bdi>${esc(cert?.certNo || '')}</bdi></strong>
       <div>الربط الحالي: <bdi>${esc(owner(cert))}</bdi></div>
-      ${target ? `<div>الربط الجديد: <bdi>${esc(shipmentTitle(target))}</bdi></div>` : '<div>هيتم فك الربط فقط. مش هيتم حذف أي سجل أو تغيير أي تسوية.</div>'}`;
+      ${target ? `<div>الربط الجديد: <bdi>${esc(shipmentTitle(target))}</bdi></div><div class="small muted" data-shipment-context>بيانات الشحنة: ${esc([inboundFromShipment(target).supplierName, inboundFromShipment(target).invoiceNo, inboundFromShipment(target).port].filter(Boolean).join(' · ') || 'مفيش بيانات إضافية')}</div>` : '<div>هيتم فك الربط فقط. مش هيتم حذف أي سجل أو تغيير أي تسوية.</div>'}`;
   }
   function paint() {
     const here = chooseCert ? currentShipment() : currentInbound();
@@ -204,7 +205,8 @@ function openPicker(ctx, { shipment = null, inbound = null, immediateClear = fal
     }
     busy = true; save.disabled = true;
     try {
-      await ctx.store.update('inbounds', cert.id, { shipmentId: expected.shipId, acid: expected.shipId ? expected.acid : '' });
+      const source = expected.shipId ? matches[0] : null;
+      await ctx.store.update('inbounds', cert.id, { ...inboundAutofillPatch(cert, source), shipmentId: expected.shipId, acid: expected.shipId ? expected.acid : '' });
       close(); ctx.refresh(); toast(expected.shipId ? 'تم ربط شهادة الوارد بالشحنة' : 'تم فك الربط بدون حذف أي سجل', 'ok');
     } catch (error) { err.textContent = error.message || 'تعذر حفظ الربط.'; busy = false; renderSelection(); }
   });

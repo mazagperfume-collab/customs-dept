@@ -3,7 +3,7 @@
  */
 import {
   fmtDate, fmtNum, fmtEGP, fmtQty, fmtDays, daysKind, daysUntil, docProgress,
-  fileChain, todayISO, parseNum, costTotals
+  fileChain, parseNum, costTotals
 } from '../calc.js';
 import {
   SHIPMENT_TYPES, SHIPMENT_STATUS, INCOTERMS, PORTS, CURRENCIES, DOCUMENTS
@@ -16,6 +16,7 @@ import { openInboundForm } from './inbounds.js';
 import { acidRegistryFields, nafezaRawFields } from '../nafeza.js';
 import { openNafezaImport } from './nafeza-import.js';
 import { acidNumber, attachShipmentCertificate, clearShipmentLink, findAcidShipments, inboundRoute, shipmentCertificates } from './shipment-links.js';
+import { bindAcidAutofill, shipmentFormValues } from '../acid-autofill.js';
 import { certificateHash } from '../certificate-qr.js';
 
 const PAGE_SIZE = 60;
@@ -32,19 +33,19 @@ const STATUS_KIND = {
 function shipmentFields(values) {
   return [
     { name: 'code', label: 'رقم الشحنة', required: true, placeholder: 'SH-2026-001' },
-    { name: 'type', label: 'نوع العملية', type: 'select', options: [...new Set([...SHIPMENT_TYPES, ...(values.type ? [values.type] : [])])], allowBlank: !!values.nafeza },
+    { name: 'type', label: 'نوع العملية', type: 'select', options: [...new Set([...SHIPMENT_TYPES, ...(values.type ? [values.type] : [])])], allowBlank: !values.id || !!values.nafeza },
     { name: 'party', label: 'المورد / العميل', required: !values.nafeza },
     { name: 'acid', label: 'رقم ACID' },
     { name: 'bl', label: 'رقم البوليصة' },
-    { name: 'inco', label: 'شرط التسليم', type: 'select', options: INCOTERMS, allowBlank: !!values.nafeza },
+    { name: 'inco', label: 'شرط التسليم', type: 'select', options: INCOTERMS, allowBlank: !values.id || !!values.nafeza },
     { name: 'port', label: 'الميناء / المنفذ', type: 'select', options: [...new Set([...PORTS, ...(values.port ? [values.port] : [])])], allowBlank: true, blankLabel: 'اختر الميناء' },
     { name: 'eta', label: 'تاريخ الوصول (ETA)', type: 'date' },
     { name: 'free', label: 'نهاية فترة السماح', type: 'date' },
-    { name: 'status', label: 'حالة الشحنة', type: 'select', options: SHIPMENT_STATUS, allowBlank: !!values.nafeza, blankLabel: values.nafeza?.raw?.status || 'غير محددة' },
+    { name: 'status', label: 'حالة الشحنة', type: 'select', options: SHIPMENT_STATUS, allowBlank: !values.id || !!values.nafeza, blankLabel: values.nafeza?.raw?.status || 'غير محددة' },
     { name: 'broker', label: 'المخلص المسؤول' },
     { name: 'goods', label: 'وصف البضاعة' },
     { name: 'invoiceValue', label: 'قيمة الفاتورة', type: 'number', step: '0.01' },
-    { name: 'currency', label: 'العملة', type: 'select', options: CURRENCIES, allowBlank: !!values.nafeza },
+    { name: 'currency', label: 'العملة', type: 'select', options: CURRENCIES, allowBlank: !values.id || !!values.nafeza },
     { name: 'declaration', label: 'رقم البيان الجمركي' },
     { name: 'releaseDate', label: 'تاريخ الإفراج', type: 'date' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
@@ -53,24 +54,49 @@ function shipmentFields(values) {
 
 function openShipmentForm(ctx, values = {}) {
   const data = ctx.data;
+  const fields = shipmentFields(values);
+  let existingId = '';
   return formModal({
     title: values.id ? `تعديل الشحنة ${values.code || ''}` : 'تسجيل شحنة جديدة',
-    fields: shipmentFields(values),
-    values: { type: SHIPMENT_TYPES[0], inco: 'FOB', currency: 'USD', status: SHIPMENT_STATUS[0], ...values },
+    fields,
+    values,
     submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشحنة',
+    onReady: (modal) => {
+      if (values.id) return; // لا تنسخ حقول شحنة على سجل مختلف أثناء تعديله.
+      const acid = modal.root.querySelector('#f_acid');
+      const status = document.createElement('div'); status.className = 'small muted'; status.setAttribute('role','status'); acid.after(status);
+      const autofill = bindAcidAutofill(modal.root, fields.map((f) => f.name).filter((name) => name !== 'acid'));
+      function resolve() {
+        const matches = findAcidShipments(ctx.store.state, acid.value);
+        existingId = matches.length === 1 ? matches[0].id : '';
+        autofill.apply(existingId ? shipmentFormValues(matches[0]) : null);
+        status.textContent = existingId ? 'الشحنة دي مسجلة بالفعل. الحفظ هنا هيحدّث نفس السجل، مش هيضيف نسخة.' : matches.length ? 'أكتر من شحنة بنفس رقم ACID. راجع السجل قبل الحفظ.' : '';
+      }
+      acid.addEventListener('input',resolve); resolve();
+    },
     onSubmit: async (vals, helpers) => {
-      const dup = (data.shipments || []).find((s) => s.id !== values.id && String(s.code).trim() === String(vals.code).trim());
+      const matches = findAcidShipments(ctx.store.state, vals.acid);
+      if (matches.length > 1 || (values.id && matches.some((row) => row.id !== values.id)) || (!values.id && matches.length === 1 && matches[0].id !== existingId)) {
+        helpers.error('رقم ACID مرتبط بشحنة أخرى. افتح بيانات الشحنة من السجل.');
+        return true;
+      }
+      if (!values.id && existingId && (matches.length !== 1 || matches[0].id !== existingId)) {
+        helpers.error('الشحنة المطابقة اتغيرت أثناء فتح النموذج. راجع الرقم من جديد.');
+        return true;
+      }
+      const targetId = values.id || existingId;
+      const dup = (data.shipments || []).find((s) => s.id !== targetId && String(s.code).trim() === String(vals.code).trim());
       if (dup) {
         helpers.error(`رقم الشحنة (${vals.code}) مسجل مسبقًا.`);
         return true;
       }
-      if (values.id) {
-        if (acidNumber(values.acid) !== acidNumber(vals.acid) && shipmentCertificates(data, values.id).length) {
+      if (targetId) {
+        if (values.id && acidNumber(values.acid) !== acidNumber(vals.acid) && shipmentCertificates(data, values.id).length) {
           helpers.error('الشحنة مرتبطة بشهادات وارد. فك الربط الأول قبل تغيير رقم ACID.');
           return true;
         }
-        if (values.nafeza && values.invoiceValue === null && vals.invoiceValue === 0 && !document.getElementById('f_invoiceValue')?.value) vals.invoiceValue = null;
-        await ctx.store.update('shipments', values.id, vals);
+        if (ctx.store.find('shipments', targetId)?.invoiceValue === null && vals.invoiceValue === 0 && !helpers.formEl.querySelector('#f_invoiceValue')?.value) vals.invoiceValue = null;
+        await ctx.store.update('shipments', targetId, vals);
         toast('تم حفظ التعديل', 'ok');
       } else {
         await ctx.store.insert('shipments', { ...vals, docs: {} });
@@ -445,16 +471,7 @@ function renderShipmentDetail(root, ctx, id) {
       }
       openInboundForm(ctx, {
         certNo: linkedInbounds.length ? '' : shipment.acid || shipment.bl || shipment.code,
-        year: new Date().getFullYear(),
-        releaseDate: shipment.releaseDate || todayISO(),
-        supplierName: shipment.nafeza?.registry?.foreignExporter || shipment.party,
-        invoiceNo: shipment.invoiceNo || '',
-        invoiceDate: shipment.invoiceDate || '',
-        materialName: shipment.goods,
-        productType: shipment.goods,
-        customsOffice: shipment.customsOffice || (shipment.port ? `جمرك ${shipment.port}` : ''),
         shipmentId: shipment.id,
-        bl: shipment.bl,
         acid: shipment.acid
       });
     }

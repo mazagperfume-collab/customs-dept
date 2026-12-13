@@ -601,3 +601,7 @@ table.data td .small { line-height: 1.4; }
 .shipment-linked-list { list-style: none; padding: 0; margin: 8px 0 0; }
 .shipment-linked-list li { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
 [data-acid-create][hidden] { display: none; }
+
+/* ---------- مصدر بيانات الشهادة ---------- */
+.acid-source { align-self: flex-start; color: var(--ok); background: var(--ok-bg); border-radius: 999px; padding: 1px 7px; font-size: 11px; }
+.is-acid-filled > .input { border-color: #8bbda1; }

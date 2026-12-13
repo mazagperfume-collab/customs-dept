@@ -12,6 +12,7 @@ import {
   openDocsManager, docsBadges, openDoc
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
+import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
 import { acidNumber, chooseCertificateShipment, clearShipmentLink, findAcidShipments, shipmentLinkCard } from './shipment-links.js';
 
 const state = { q: '', year: '', guarantee: '' };
@@ -39,15 +40,23 @@ function nextSerial(data) {
 export function inboundFields() {
   return [
     { name: 'serialNo', label: 'م (المسلسل)', type: 'number', help: 'يُترك فارغًا ليُسند تلقائيًا' },
-    { name: 'certNo', label: 'رقم الافراج', required: true, placeholder: 'مثال: 45892 / 2026' },
-    { name: 'year', label: 'السنة', type: 'number', required: true, placeholder: 'مثال: 2026' },
+    { name: 'certNo', label: 'رقم الافراج', required: true },
+    { name: 'year', label: 'السنة', type: 'number', required: true },
     { name: 'releaseDate', label: 'تاريخ الافراج', type: 'date', required: true },
     { name: 'factoryArrival', label: 'وصول المصنع', type: 'date' },
     { name: 'supplierName', label: 'أسم المورد', required: true },
     { name: 'invoiceNo', label: 'رقم الفاتوره' },
     { name: 'invoiceDate', label: 'تاريخ الفاتورة', type: 'date' },
-    { name: 'materialName', label: 'نوع الخامة', required: true, placeholder: 'مثال: PVC Resin 1091' },
-    { name: 'productType', label: 'نوع المنتج', required: true, placeholder: 'مثال: مواسير / وصلات' },
+    { name: 'importerName', label: 'المستورد' },
+    { name: 'bl', label: 'رقم بوليصة الشحن' },
+    { name: 'port', label: 'ميناء الوصول / المنفذ' },
+    { name: 'arrivalDate', label: 'تاريخ الوصول للميناء', type: 'date' },
+    { name: 'shipmentType', label: 'نوع الشحن' },
+    { name: 'declaration', label: 'رقم البيان الجمركي' },
+    { name: 'shippingPort', label: 'ميناء الشحن' },
+    { name: 'shippingDate', label: 'تاريخ الشحن', type: 'date' },
+    { name: 'materialName', label: 'نوع الخامة', required: true },
+    { name: 'productType', label: 'نوع المنتج', required: true },
     { name: 'qty', label: 'الكمية بالطن', type: 'number', required: true, step: '0.001' },
     { name: 'unitPrice', label: 'سعر الوحدة (ج.م / طن)', type: 'number', step: '0.01' },
     { name: 'customsOffice', label: 'الجمرك', type: 'select', options: CUSTOMS_OFFICES, required: true, allowBlank: true, blankLabel: 'اختر الجمرك' },
@@ -66,23 +75,25 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   const data = ctx.data;
   const initial = {
     serialNo: nextSerial(data),
-    year: new Date().getFullYear(),
-    releaseDate: todayISO(),
     guaranteeExpiry: addMonthsISO(todayISO(), TEMP_MONTHS),
     guaranteeType: GUARANTEE_TYPES[0],
     ...values
   };
+  let autofill;
+  const autofillFields = Object.keys(inboundFromShipment({}));
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
-    fields: [...inboundFields(), { name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }],
+    fields: [{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields().map((field) => field.name === 'customsOffice' && values.customsOffice ? { ...field, options: [...new Set([...field.options, values.customsOffice])] } : field)],
     values: initial,
     submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشهادة',
     onReady: (modal) => {
       const input = modal.root.querySelector('#f_acid');
+      autofill = bindAcidAutofill(modal.root, autofillFields, values.acidAutofill, values.acidAutofillManual);
       if (!input || values.id) return;
       const note = document.createElement('p'); note.className = 'small muted'; note.setAttribute('role','status'); input.after(note);
       const update = () => {
         const matches = findAcidShipments(ctx.store.state, input.value);
+        autofill.apply(matches.length === 1 ? inboundFromShipment(matches[0]) : null);
         note.textContent = !input.value.trim() ? '' : matches.length === 1 ? `هتترتبط بالشحنة ${matches[0].code || ''} عند الحفظ.` : matches.length ? 'أكتر من شحنة بنفس الرقم.' : acidNumber(input.value) ? 'مفيش شحنة بالرقم ده. احفظ الشهادة من غير الرقم، وبعدها تقدر تنشئ الشحنة من قسم الشحنة المرتبطة.' : 'رقم ACID لازم يكون ١٩ رقم.';
       };
       input.addEventListener('input',update); update();
@@ -114,7 +125,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         ...vals,
         durationMonths: TEMP_MONTHS,
         shipmentId: current?.shipmentId || forAcid?.id || values.shipmentId || '',
-        bl: values.bl || '',
+        acidAutofill: autofill?.snapshot() || {},
+        acidAutofillManual: autofill?.manual() || [],
         acid: current ? current.acid || '' : acidNumber(vals.acid) || values.acid || ''
       };
       if (values.id) {
@@ -399,6 +411,14 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>أسم المورد</dt><dd>${dash(inb.supplierName)}</dd></div>
             <div><dt>رقم الفاتوره</dt><dd>${dash(inb.invoiceNo)}</dd></div>
             <div><dt>تاريخ الفاتورة</dt><dd>${esc(fmtDate(inb.invoiceDate))}</dd></div>
+            <div><dt>المستورد</dt><dd>${dash(inb.importerName)}</dd></div>
+            <div><dt>رقم بوليصة الشحن</dt><dd>${dash(inb.bl)}</dd></div>
+            <div><dt>ميناء الوصول / المنفذ</dt><dd>${dash(inb.port)}</dd></div>
+            <div><dt>تاريخ الوصول للميناء</dt><dd>${esc(fmtDate(inb.arrivalDate))}</dd></div>
+            <div><dt>نوع الشحن</dt><dd>${dash(inb.shipmentType)}</dd></div>
+            <div><dt>رقم البيان الجمركي</dt><dd>${dash(inb.declaration)}</dd></div>
+            <div><dt>ميناء الشحن</dt><dd>${dash(inb.shippingPort)}</dd></div>
+            <div><dt>تاريخ الشحن</dt><dd>${esc(fmtDate(inb.shippingDate))}</dd></div>
             <div><dt>نوع الخامة</dt><dd>${dash(inb.materialName)}</dd></div>
             <div><dt>نوع المنتج</dt><dd>${dash(inb.productType)}</dd></div>
             <div><dt>الكمية بالطن</dt><dd>${fmtQty(inb.qty)}</dd></div>

@@ -347,7 +347,7 @@ export function toISODate(v) {
 /** حقول التاريخ لكل مجموعة — تُطبَّع دائمًا إلى ISO. */
 const DATE_FIELDS = {
   shipments: ['eta', 'free', 'releaseDate'],
-  inbounds: ['releaseDate', 'factoryArrival', 'invoiceDate', 'guaranteeDate', 'guaranteeExpiry'],
+  inbounds: ['releaseDate', 'factoryArrival', 'invoiceDate', 'guaranteeDate', 'guaranteeExpiry', 'arrivalDate', 'shippingDate'],
   outbounds: ['exportDate'],
   costs: ['date'],
   subsidyCerts: ['certDate', 'deadlineDate', 'invDate', 'blDate', 'inwardDate'],
