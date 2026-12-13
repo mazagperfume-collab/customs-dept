@@ -206,6 +206,27 @@ export class Store {
     return prepared;
   }
 
+  /** يطبّق الاستيراد كوحدة واحدة حتى لا يتبقى نصف ملف لو امتلأ التخزين. */
+  async applyNafezaShipments(additions, updates) {
+    const state = this.state;
+    const previous = state.shipments;
+    const previousTime = state.updatedAt;
+    const at = new Date().toISOString();
+    const edits = new Map(updates.map(({id, patch}) => [id, patch]));
+    const changed = [];
+    const existing = previous.map((row) => {
+      if (!edits.has(row.id)) return row;
+      const next = { ...row, ...edits.get(row.id), id: row.id, createdAt: row.createdAt, updatedAt: at };
+      changed.push(next);
+      return next;
+    });
+    const added = additions.map((row) => this.normalize('shipments', { ...row, id: uid('shi'), createdAt: at, updatedAt: at }));
+    state.shipments = [...added, ...existing];
+    try { await this.persist(); }
+    catch (err) { state.shipments = previous; state.updatedAt = previousTime; throw err; }
+    return [...added, ...changed];
+  }
+
   async update(coll, id, patch, audit = {}) {
     let updated = null;
     this.state[coll] = this.list(coll).map((row) => {

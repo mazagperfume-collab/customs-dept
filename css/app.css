@@ -576,3 +576,13 @@ table.data td .small { line-height: 1.4; }
 .cert-audit-date { display: inline-block; white-space: nowrap; }
 .cert-audit-value { white-space: pre-wrap; }
 .cert-audit-error { color: var(--danger); margin-top: 6px; }
+
+/* ---------- استيراد الشحنات من نافذة ---------- */
+.nafeza-file, .nafeza-counts, .nafeza-raw { margin-top: 12px; }
+.nafeza-error { color: var(--danger); }
+.nafeza-counts { margin-bottom: 12px; }
+.nafeza-status-map { margin: 8px 0 16px; }
+.nafeza-preview-table td:nth-child(4) { min-width: 175px; }
+.nafeza-preview-table select { width: 100%; margin: 3px 0; }
+.nafeza-notes { white-space: pre-line; }
+.nafeza-raw dd { overflow-wrap: anywhere; }

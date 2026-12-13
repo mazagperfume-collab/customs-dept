@@ -13,6 +13,8 @@ import {
   exportXLSX, searchMatch, debounce, bindBulk, openDocsManager, docsBadges, openDoc
 } from '../ui.js';
 import { openInboundForm } from './inbounds.js';
+import { nafezaRawFields } from '../nafeza.js';
+import { openNafezaImport } from './nafeza-import.js';
 
 const state = { q: '', status: '', type: '' };
 
@@ -24,22 +26,22 @@ const STATUS_KIND = {
   'تم الإغلاق': 'muted'
 };
 
-function shipmentFields() {
+function shipmentFields(values) {
   return [
     { name: 'code', label: 'رقم الشحنة', required: true, placeholder: 'SH-2026-001' },
-    { name: 'type', label: 'نوع العملية', type: 'select', options: SHIPMENT_TYPES },
-    { name: 'party', label: 'المورد / العميل', required: true },
+    { name: 'type', label: 'نوع العملية', type: 'select', options: [...new Set([...SHIPMENT_TYPES, ...(values.type ? [values.type] : [])])], allowBlank: !!values.nafeza },
+    { name: 'party', label: 'المورد / العميل', required: !values.nafeza },
     { name: 'acid', label: 'رقم ACID' },
     { name: 'bl', label: 'رقم البوليصة' },
-    { name: 'inco', label: 'شرط التسليم', type: 'select', options: INCOTERMS },
-    { name: 'port', label: 'الميناء / المنفذ', type: 'select', options: PORTS, allowBlank: true, blankLabel: 'اختر الميناء' },
+    { name: 'inco', label: 'شرط التسليم', type: 'select', options: INCOTERMS, allowBlank: !!values.nafeza },
+    { name: 'port', label: 'الميناء / المنفذ', type: 'select', options: [...new Set([...PORTS, ...(values.port ? [values.port] : [])])], allowBlank: true, blankLabel: 'اختر الميناء' },
     { name: 'eta', label: 'تاريخ الوصول (ETA)', type: 'date' },
     { name: 'free', label: 'نهاية فترة السماح', type: 'date' },
-    { name: 'status', label: 'حالة الشحنة', type: 'select', options: SHIPMENT_STATUS },
+    { name: 'status', label: 'حالة الشحنة', type: 'select', options: SHIPMENT_STATUS, allowBlank: !!values.nafeza, blankLabel: values.nafeza?.raw?.status || 'غير محددة' },
     { name: 'broker', label: 'المخلص المسؤول' },
     { name: 'goods', label: 'وصف البضاعة' },
     { name: 'invoiceValue', label: 'قيمة الفاتورة', type: 'number', step: '0.01' },
-    { name: 'currency', label: 'العملة', type: 'select', options: CURRENCIES },
+    { name: 'currency', label: 'العملة', type: 'select', options: CURRENCIES, allowBlank: !!values.nafeza },
     { name: 'declaration', label: 'رقم البيان الجمركي' },
     { name: 'releaseDate', label: 'تاريخ الإفراج', type: 'date' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
@@ -50,7 +52,7 @@ function openShipmentForm(ctx, values = {}) {
   const data = ctx.data;
   return formModal({
     title: values.id ? `تعديل الشحنة ${values.code || ''}` : 'تسجيل شحنة جديدة',
-    fields: shipmentFields(),
+    fields: shipmentFields(values),
     values: { type: SHIPMENT_TYPES[0], inco: 'FOB', currency: 'USD', status: SHIPMENT_STATUS[0], ...values },
     submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشحنة',
     onSubmit: async (vals, helpers) => {
@@ -60,6 +62,7 @@ function openShipmentForm(ctx, values = {}) {
         return true;
       }
       if (values.id) {
+        if (values.nafeza && values.invoiceValue === null && vals.invoiceValue === 0 && !document.getElementById('f_invoiceValue')?.value) vals.invoiceValue = null;
         await ctx.store.update('shipments', values.id, vals);
         toast('تم حفظ التعديل', 'ok');
       } else {
@@ -77,7 +80,7 @@ function filtered(data) {
     if (state.status && s.status !== state.status) return false;
     if (state.type && s.type !== state.type) return false;
     if (state.q) {
-      const hay = [s.code, s.party, s.acid, s.bl, s.port, s.broker, s.goods, s.declaration].join(' ');
+      const hay = [s.code, s.party, s.acid, s.bl, s.port, s.broker, s.goods, s.declaration, s.customsOffice, s.invoiceNo, s.nafeza?.raw?.status].join(' ');
       if (!searchMatch(hay, state.q)) return false;
     }
     return true;
@@ -92,12 +95,14 @@ export default {
     if (params[0]) {
       return `<a class="btn btn-ghost btn-sm" href="#/shipments">← القائمة</a>`;
     }
-    return `<button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
+    return `<button class="btn btn-soft btn-sm" data-action="nafeza">${icon('upload', 16)} استيراد من نافذة</button>
+      <button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
       <button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} شحنة جديدة</button>`;
   },
 
   onAction(action, btn, ctx) {
     if (action === 'add') openShipmentForm(ctx);
+    if (action === 'nafeza') openNafezaImport(ctx);
     if (action === 'export') {
       const rows = [['رقم الشحنة', 'نوع العملية', 'المورد / العميل', 'ACID', 'البوليصة', 'شرط التسليم', 'الميناء', 'الوصول', 'نهاية فترة السماح', 'الحالة', 'المخلص', 'قيمة الفاتورة', 'العملة', 'رقم البيان', 'ملاحظات']];
       (ctx.data.shipments || []).forEach((s) => {
@@ -153,7 +158,8 @@ export default {
             return `${esc(fmtDate(r.free))}<div class="small">${pill(fmtDays(d), daysKind(d))}</div>`;
           }
         },
-        { label: 'الحالة', render: (r) => pill(r.status || '—', STATUS_KIND[r.status] || '') },
+        { label: 'الحالة', render: (r) => `${pill(r.status || r.nafeza?.raw?.status || '—', STATUS_KIND[r.status] || '')}
+          ${r.status && r.nafeza?.raw?.status ? `<div class="small muted">نافذة: ${esc(r.nafeza.raw.status)}</div>` : ''}` },
         { label: 'المخلص', render: (r) => esc(r.broker || '—') },
         { label: 'مرفقات', align: 'end', render: (r) => `<button class="btn btn-ghost btn-sm" data-files="${esc(r.id)}">${(r.files || []).length ? `${(r.files || []).length} ملف` : 'إضافة'}</button>` },
         { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
@@ -224,6 +230,7 @@ function renderShipmentDetail(root, ctx, id) {
     root.innerHTML = `<div class="card"><div class="card-body">الشحنة غير موجودة. <a href="#/shipments">رجوع</a></div></div>`;
     return;
   }
+  const original = nafezaRawFields(shipment);
   const chain = fileChain(data, id);
   const docs = docProgress(shipment);
   const freeDays = daysUntil(shipment.free);
@@ -273,7 +280,7 @@ function renderShipmentDetail(root, ctx, id) {
     </div>
 
     <div class="grid kpi" style="margin-bottom:14px">
-      <div class="kpi-card"><div class="kpi-num">${esc(shipment.status || '—')}</div><div class="kpi-lbl">حالة الشحنة</div><div class="kpi-sub">${esc(shipment.type || '')}</div></div>
+      <div class="kpi-card"><div class="kpi-num">${esc(shipment.status || shipment.nafeza?.raw?.status || '—')}</div><div class="kpi-lbl">حالة الشحنة</div><div class="kpi-sub">${shipment.nafeza?.raw?.status ? `نافذة: ${esc(shipment.nafeza.raw.status)}` : esc(shipment.type || '')}</div></div>
       <div class="kpi-card ${freeDays !== null && freeDays <= 7 ? 'danger' : ''}"><div class="kpi-num">${freeDays === null ? '—' : fmtDays(freeDays)}</div><div class="kpi-lbl">المتبقي على نهاية فترة السماح</div><div class="kpi-sub">${esc(fmtDate(shipment.free))}</div></div>
       <div class="kpi-card"><div class="kpi-num">${docs.done}/${docs.total}</div><div class="kpi-lbl">مستندات مكتملة</div><div class="kpi-sub">${docs.complete ? 'الملف كامل' : 'ناقص مستندات'}</div></div>
       <div class="kpi-card"><div class="kpi-num">${fmtNum(chain ? chain.costs.total : 0)}</div><div class="kpi-lbl">إجمالي التكاليف الفعلية</div><div class="kpi-sub">${chain && chain.costs.count ? `${chain.costs.count} سجل عهدة` : 'لا توجد عهدة مسجلة'}</div></div>
@@ -292,14 +299,23 @@ function renderShipmentDetail(root, ctx, id) {
             <div><dt>شرط التسليم</dt><dd>${dash(shipment.inco)}</dd></div>
             <div><dt>الميناء / المنفذ</dt><dd>${dash(shipment.port)}</dd></div>
             <div><dt>تاريخ الوصول (ETA)</dt><dd>${esc(fmtDate(shipment.eta))}</dd></div>
+            ${original.length ? `<div><dt>جمرك الوصول</dt><dd>${dash(shipment.customsOffice)}</dd></div>
+              <div><dt>ميناء الوصول</dt><dd>${dash(shipment.arrivalPort)}</dd></div>
+              <div><dt>ميناء الشحن</dt><dd>${dash(shipment.shippingPort)}</dd></div>
+              <div><dt>تاريخ الشحن</dt><dd>${dash(shipment.shippingDate)}</dd></div>
+              <div><dt>تاريخ الفاتورة</dt><dd>${dash(shipment.invoiceDate)}</dd></div>
+              <div><dt>رقم الفاتورة</dt><dd>${dash(shipment.invoiceNo)}</dd></div>
+              <div><dt>قيمة الشحنة (نافذة)</dt><dd>${shipment.shipmentValue == null ? dash('') : fmtNum(shipment.shipmentValue)}</dd></div>
+              <div><dt>المبلغ المطلوب سداده</dt><dd>${shipment.amountDue == null ? dash('') : fmtNum(shipment.amountDue)}</dd></div>` : ''}
             <div><dt>نهاية فترة السماح</dt><dd>${esc(fmtDate(shipment.free))}</dd></div>
             <div><dt>المخلص المسؤول</dt><dd>${dash(shipment.broker)}</dd></div>
             <div><dt>وصف البضاعة</dt><dd>${dash(shipment.goods)}</dd></div>
-            <div><dt>قيمة الفاتورة</dt><dd>${fmtNum(shipment.invoiceValue)} ${esc(shipment.currency || '')}</dd></div>
+            <div><dt>قيمة الفاتورة</dt><dd>${shipment.invoiceValue === null ? dash('') : fmtNum(shipment.invoiceValue)} ${esc(shipment.currency || '')}</dd></div>
             <div><dt>رقم البيان الجمركي</dt><dd>${dash(shipment.declaration)}</dd></div>
             <div><dt>تاريخ الإفراج</dt><dd>${esc(fmtDate(shipment.releaseDate))}</dd></div>
           </dl>
           ${shipment.notes ? `<div class="divider"></div><p class="small muted">${esc(shipment.notes)}</p>` : ''}
+          ${shipment.nafezaNotes ? `<div class="divider"></div><p class="small nafeza-notes">${esc(shipment.nafezaNotes)}</p>` : ''}
         </div>
       </div>
 
@@ -321,6 +337,10 @@ function renderShipmentDetail(root, ctx, id) {
       </div>
     </div>
 
+    ${original.length ? `<div class="card">
+      <div class="card-body"><details><summary class="strong">بيانات ملف نافذة الأصلية</summary>
+        <dl class="dl nafeza-raw">${original.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${dash(value)}</dd></div>`).join('')}</dl>
+      </details></div></div>` : ''}
     <div class="card">
       <div class="card-head">
         <h2>سلسلة الملف</h2>
@@ -378,7 +398,7 @@ function renderShipmentDetail(root, ctx, id) {
         supplierName: shipment.party,
         materialName: shipment.goods,
         productType: shipment.goods,
-        customsOffice: shipment.port ? `جمرك ${shipment.port}` : '',
+        customsOffice: shipment.customsOffice || (shipment.port ? `جمرك ${shipment.port}` : ''),
         shipmentId: shipment.id,
         bl: shipment.bl,
         acid: shipment.acid
