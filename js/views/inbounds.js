@@ -11,6 +11,7 @@ import {
   exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
   openDocsManager, docsBadges, openDoc
 } from '../ui.js';
+import { bindLabelButton, bulkLabels, qrLabelButton } from '../certificate-qr.js';
 
 const state = { q: '', year: '', guarantee: '' };
 
@@ -121,7 +122,7 @@ function filtered(data) {
 export default {
   title(params, data) {
     if (params[0]) {
-      const inb = (data.inbounds || []).find((i) => i.id === params[0]);
+      const inb = (data.inbounds || []).find((i) => String(i.id) === params[0]);
       if (inb) return `شهادة وارد ${inb.certNo || ''}`;
     }
     return 'شهادات الوارد';
@@ -273,7 +274,7 @@ export default {
       bulkNote: 'الشهادات المسواة جزئيًا سيُعاد حساب كمياتها المتبقية.',
       empty: 'لا توجد شهادات وارد مسجلة'
     });
-    bindBulk({ root, ctx });
+    bindBulk({ root, ctx, labels: bulkLabels('inbounds', data) });
 
     bindRowClicks(table, rows, (row) => ctx.go(`#/inbounds/${row.id}`));
     table.addEventListener('click', async (e) => {
@@ -327,7 +328,7 @@ export function openInboundDocs(ctx, row) {
 
 export function renderInboundDetail(root, ctx, id) {
   const data = ctx.data;
-  const inb = data.inbounds.find((i) => i.id === id);
+  const inb = data.inbounds.find((i) => String(i.id) === String(id));
   if (!inb) {
     root.innerHTML = `<div class="card"><div class="card-body">الشهادة غير موجودة. <a href="#/inbounds">رجوع</a></div></div>`;
     return;
@@ -347,6 +348,7 @@ export function renderInboundDetail(root, ctx, id) {
       <a class="btn btn-ghost btn-sm" href="#/inbounds">← رجوع لشهادات الوارد</a>
       <div class="row">
         <button class="btn btn-ghost btn-sm" data-act="docs">${icon('file', 16)} المستندات${(inb.docs || []).length ? ` (${(inb.docs || []).length})` : ''}</button>
+        ${qrLabelButton()}
         <button class="btn btn-ghost btn-sm" data-act="extend">${icon('clock', 16)} مد مهلة الضمان</button>
         <button class="btn btn-ghost btn-sm" data-act="edit">${icon('edit', 16)} تعديل</button>
         <button class="btn btn-danger btn-sm" data-act="del">${icon('trash', 16)} حذف</button>
@@ -431,6 +433,7 @@ export function renderInboundDetail(root, ctx, id) {
     ${inb.notes ? `<div class="card"><div class="card-head"><h2>ملاحظات</h2></div><div class="card-body"><p class="small">${esc(inb.notes)}</p></div></div>` : ''}
   `;
 
+  bindLabelButton(root, 'inbounds', inb);
   root.querySelectorAll('[data-open-doc]').forEach((b) => {
     b.addEventListener('click', () => openDoc((inb.docs || [])[Number(b.dataset.openDoc)]));
   });

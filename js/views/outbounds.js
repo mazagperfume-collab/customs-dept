@@ -10,6 +10,7 @@ import {
   exportXLSX, searchMatch, debounce, bindBulk, importModal, downloadTemplate,
   openDocsManager, docsBadges, openDoc
 } from '../ui.js';
+import { bindLabelButton, bulkLabels, qrLabelButton } from '../certificate-qr.js';
 import { toISODate } from '../store.js';
 
 const state = { q: '', year: '' };
@@ -472,6 +473,7 @@ export default {
     bindBulk({
       root,
       ctx,
+      labels: bulkLabels('outbounds', data),
       after: async () => {
         const recalculated = recalcFIFO(ctx.store.state);
         await ctx.store.replaceCollection('outbounds', recalculated.outbounds);
@@ -513,7 +515,7 @@ export default {
 
 function renderOutboundDetail(root, ctx, id) {
   const data = ctx.data;
-  const out = (data.outbounds || []).find((o) => o.id === id);
+  const out = (data.outbounds || []).find((o) => String(o.id) === String(id));
   if (!out) {
     root.innerHTML = `<div class="card"><div class="card-body">الشهادة غير موجودة. <a href="#/outbounds">رجوع</a></div></div>`;
     return;
@@ -531,6 +533,7 @@ function renderOutboundDetail(root, ctx, id) {
       <div class="row">
         <button class="btn btn-ghost btn-sm" data-act="docs">${icon('file', 16)} المستندات${(out.docs || []).length ? ` (${(out.docs || []).length})` : ''}</button>
         <button class="btn btn-ghost btn-sm" data-act="edit">${icon('edit', 16)} تعديل</button>
+        ${qrLabelButton()}
         <button class="btn btn-ghost btn-sm" data-act="print">${icon('print', 16)} طباعة</button>
       </div>
     </div>
@@ -597,6 +600,7 @@ function renderOutboundDetail(root, ctx, id) {
     if (act.dataset.act === 'print') window.print();
   });
 
+  bindLabelButton(root, 'outbounds', out);
   root.querySelectorAll('[data-open-doc]').forEach((b) => {
     b.addEventListener('click', () => openDoc((out.docs || [])[Number(b.dataset.openDoc)]));
   });

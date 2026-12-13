@@ -5,6 +5,7 @@ import { openStore } from './store.js';
 import { GitHubSync } from './sync.js';
 import { APP } from './schema.js';
 import { icon, esc, toast } from './ui.js';
+import { certificateCollection, scanCertificate } from './certificate-qr.js';
 import dashboard from './views/dashboard.js';
 import shipments from './views/shipments.js';
 import inbounds from './views/inbounds.js';
@@ -93,7 +94,11 @@ function parseHash() {
   const hash = window.location.hash.replace(/^#\/?/, '');
   const parts = hash.split('/').filter(Boolean);
   const view = parts[0] || 'dashboard';
-  return { view: VIEWS[view] ? view : 'dashboard', params: parts.slice(1) };
+  let params = parts.slice(1);
+  if (certificateCollection(view, params)) {
+    try { params = params.map(decodeURIComponent); } catch (err) { /* رابط تالف */ }
+  }
+  return { view: Object.prototype.hasOwnProperty.call(VIEWS, view) ? view : 'dashboard', params };
 }
 
 function go(hash) {
@@ -137,6 +142,12 @@ function renderNav() {
       ${icon('more', 20)}<span>المزيد</span></a>`;
 }
 
+function renderActions(view) {
+  const actions = view.actions ? view.actions(current.params, store.state) : '';
+  document.getElementById('appbar-actions').innerHTML = actions +
+    `<button class="btn btn-soft btn-sm" type="button" data-action="scan-certificate">${icon('camera', 16)} مسح QR</button>`;
+}
+
 function renderShell() {
   const view = VIEWS[current.view];
   document.getElementById('page-title').textContent = typeof view.title === 'function'
@@ -145,7 +156,7 @@ function renderShell() {
   document.getElementById('page-sub').textContent = typeof view.subtitle === 'function'
     ? view.subtitle(current.params, store.state)
     : (view.subtitle || '');
-  document.getElementById('appbar-actions').innerHTML = view.actions ? view.actions(current.params, store.state) : '';
+  renderActions(view);
   const org = store.state.settings.org || APP.defaultOrg;
   document.getElementById('brand-org').textContent = org;
   document.getElementById('storage-note').textContent = store.adapter.describe();
@@ -160,11 +171,42 @@ function ctx() {
     params: current.params,
     go,
     refresh: () => render(),
-    setActions: () => {
-      const view = VIEWS[current.view];
-      document.getElementById('appbar-actions').innerHTML = view.actions ? view.actions(current.params, store.state) : '';
-    }
+    setActions: () => renderActions(VIEWS[current.view])
   };
+}
+
+// سجلات موجودة على جهاز آخر: اترك المسار مفتوحًا حتى تنتهي المزامنة.
+let missingCert = null;
+function showMissingCertificate(host) {
+  const hash = window.location.hash;
+  const list = `#/${current.view}`;
+  if (!missingCert || missingCert.hash !== hash) missingCert = { hash, started: false, pending: false };
+  const lookup = missingCert;
+  function trySync() {
+    if (lookup.pending) return;
+    lookup.started = lookup.pending = true;
+    sync.waitForSync().then((status) => { lookup.error = status.error; }).catch(() => { lookup.error = true; }).finally(() => {
+      lookup.pending = false;
+      if (window.location.hash === hash) render();
+    });
+  }
+  if (sync.configured && navigator.onLine && !lookup.started) trySync();
+  const message = lookup.pending ? 'جارٍ البحث عن الشهادة في البيانات المتزامنة…' :
+    !sync.configured ? 'الشهادة غير موجودة على هذا الجهاز. لو مسجلة على جهاز تاني، اربط المزامنة من الإعدادات.' :
+    !navigator.onLine ? 'الشهادة غير موجودة على هذا الجهاز. اتصل بالإنترنت لمزامنة البيانات.' :
+    lookup.error ? 'تعذرت المزامنة. حاول مرة أخرى أو راجع إعدادات المزامنة.' :
+    'الشهادة غير موجودة على هذا الجهاز أو في البيانات المتزامنة.';
+  host.innerHTML = `<div class="card"><div class="card-body">
+    <p class="small" role="status">${esc(message)}</p>
+    <div class="row" style="margin-top:12px">
+      <a class="btn btn-ghost btn-sm" href="${list}">رجوع للقائمة</a>
+      <a class="btn btn-ghost btn-sm" href="#/settings">إعدادات المزامنة</a>
+      ${lookup.pending || !sync.configured ? '' : '<button class="btn btn-soft btn-sm" type="button" data-retry-cert>إعادة البحث</button>'}
+    </div></div></div>`;
+  host.querySelector('[data-retry-cert]')?.addEventListener('click', () => {
+    if (navigator.onLine) trySync();
+    render();
+  });
 }
 
 let rendering = false;
@@ -182,7 +224,13 @@ function render() {
     const host = document.createElement('div');
     host.className = 'view-inner';
     root.appendChild(host);
-    view.render(host, ctx());
+    const coll = certificateCollection(current.view, current.params);
+    if (coll && !(store.state[coll] || []).some((record) => String(record.id) === current.params[0])) {
+      showMissingCertificate(host);
+    } else {
+      missingCert = null;
+      view.render(host, ctx());
+    }
     window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
   } catch (err) {
     console.error(err);
@@ -209,6 +257,7 @@ function bindShell() {
   document.getElementById('appbar-actions').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
+    if (btn.dataset.action === 'scan-certificate') { scanCertificate(go); return; }
     const viewObj = VIEWS[current.view];
     if (viewObj && viewObj.onAction) viewObj.onAction(btn.dataset.action, btn, ctx());
   });
@@ -231,6 +280,8 @@ function bindShell() {
   });
 
   window.addEventListener('hashchange', render);
+  window.addEventListener('online', () => { if (missingCert) render(); });
+  window.addEventListener('offline', () => { if (missingCert) render(); });
 }
 
 function paintSyncStatus(status) {

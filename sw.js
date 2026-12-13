@@ -1,5 +1,5 @@
 /* عامل الخدمة: تحديث فوري للملفات من الشبكة، ونسخة محفوظة للعمل بدون إنترنت. */
-const CACHE = 'customs-dept-v3';
+const CACHE = 'customs-dept-v4';
 const SHELL = [
   './',
   './index.html',
@@ -9,6 +9,8 @@ const SHELL = [
   './js/schema.js',
   './js/store.js',
   './js/calc.js',
+  './js/sync.js',
+  './js/certificate-qr.js',
   './js/ui.js',
   './js/views/dashboard.js',
   './js/views/shipments.js',
@@ -22,6 +24,8 @@ const SHELL = [
   './js/views/reports.js',
   './js/views/settings.js',
   './vendor/xlsx.full.min.js',
+  './vendor/qrcode-generator.min.js',
+  './vendor/jsQR.min.js',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
@@ -37,7 +41,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('customs-dept-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

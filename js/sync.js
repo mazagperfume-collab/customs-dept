@@ -98,6 +98,7 @@ export class GitHubSync {
     this.onApplied = onApplied;
     this.applying = false;
     this.syncing = false;
+    this.activeSync = null;
     this.queue = readJSON(QUEUE_KEY, []);
     this.index = readJSON(INDEX_KEY, {});
     this.meta = readJSON(META_KEY, { lastSync: '', error: '', progress: '' });
@@ -428,6 +429,15 @@ export class GitHubSync {
 
   async syncNow() {
     if (!this.configured || this.syncing) return this.status();
+    this.activeSync = this.runSync();
+    return this.activeSync;
+  }
+
+  waitForSync() {
+    return this.activeSync || this.syncNow();
+  }
+
+  async runSync() {
     this.syncing = true;
     this.report({ error: '', progress: 'جارٍ المزامنة…' });
     try {
@@ -441,6 +451,7 @@ export class GitHubSync {
       this.scheduleRetry();
     } finally {
       this.syncing = false;
+      this.activeSync = null;
       this.report({});
     }
     return this.status();

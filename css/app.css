@@ -524,3 +524,43 @@ table.data td .small { line-height: 1.4; }
 .print-doc table.data.dense td { padding: 1.5px 2px; font-size: 6.8px; word-break: break-word; overflow-wrap: anywhere; }
 .print-doc table.data.dense td.num,
 .print-doc table.data.dense th.num { white-space: normal; }
+
+/* ---------- ملصقات QR للشهادات ---------- */
+.cert-label-help { margin: 0 0 12px; }
+.cert-label-preview { display: flex; flex-wrap: wrap; gap: 3mm; }
+.cert-label {
+  width: 60mm;
+  height: 35mm;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 1mm;
+  padding: 2mm 1.5mm;
+  color: #000;
+  background: #fff;
+  border: 0.25mm dashed #555;
+  font: 8.5pt/1.23 Tahoma, Arial, sans-serif;
+  break-inside: avoid;
+}
+.cert-qr-code { display: block; flex: 0 0 25mm; width: 25mm; height: 25mm; }
+.cert-label-info { flex: 1; min-width: 0; max-height: 100%; overflow: hidden; overflow-wrap: anywhere; text-align: start; }
+.cert-label-no { font-weight: bold; font-size: 10pt; }
+.cert-label-party { margin-top: 1mm; }
+.cert-qr-camera { width: 100%; max-height: 55vh; background: #000; border-radius: 8px; }
+.cert-qr-image { margin-top: 12px; }
+.cert-qr-camera[hidden], [data-scan-retry][hidden] { display: none; }
+
+@page cert-labels { size: A4 portrait; margin: 10mm; }
+@media print {
+  html:has(body.is-printing .cert-label-page),
+  body.is-printing:has(.cert-label-page) { direction: ltr; width: auto; height: auto; }
+  .cert-label-page {
+    direction: rtl;
+    page: cert-labels;
+    display: grid;
+    grid-template-columns: repeat(3, 60mm);
+    gap: 3mm;
+    justify-content: start;
+  }
+  .cert-label-page + .cert-label-page { break-before: page; }
+}

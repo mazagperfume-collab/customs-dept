@@ -14,8 +14,13 @@ import {
   openModal, fieldsHTML, readForm, openDocsManager, docsBadges, openDoc, printHTML,
   downloadTemplate, bindBulk
 } from '../ui.js';
+import { bindLabelButton, bulkLabels, qrLabelButton } from '../certificate-qr.js';
 
 const state = { tab: 'certs', q: '' };
+let shownCertHash = null;
+window.addEventListener('hashchange', () => {
+  if (shownCertHash !== window.location.hash) shownCertHash = null;
+});
 
 /** قوالب الاستيراد لكل تبويب — نفس أسماء الأعمدة التي يقرأها الاستيراد. */
 const TEMPLATES = {
@@ -419,7 +424,7 @@ export function certSettlementDocument(cert, data) {
     </div>`;
 }
 
-function openCertView(ctx, cert) {
+function openCertView(ctx, cert, onClose = null) {
   const data = ctx.data;
   const items = cert.items || [];
   const cols = (data.collections || []).filter((c) => String(c.certNo) === String(cert.certNo));
@@ -427,6 +432,7 @@ function openCertView(ctx, cert) {
   const collected = collectedNetForCert(data.collections, cert.certNo);
   const view = openModal({
     title: `الشهادة الجمركية ${cert.certNo}`,
+    onClose,
     wide: true,
     body: `
       <div class="row" style="margin-bottom:12px">
@@ -471,10 +477,12 @@ function openCertView(ctx, cert) {
       <div class="section-title" style="margin-top:16px">مستندات الشهادة</div>
       <div id="cert-docs" class="row">${docsBadges(cert.docs)}</div>
       <button class="btn btn-ghost btn-sm" id="cert-docs-btn" style="margin-top:8px">${icon('file', 16)} إدارة المستندات</button>`,
-    footer: `<button class="btn btn-primary" data-print-settle>${icon('print', 16)} طباعة استمارة التسوية</button>
+    footer: `${qrLabelButton()}
+             <button class="btn btn-primary" data-print-settle>${icon('print', 16)} طباعة استمارة التسوية</button>
              <button class="btn btn-ghost" data-close>إغلاق</button>`
   });
 
+  bindLabelButton(view.root, 'subsidy', cert);
   view.root.querySelector('#cert-docs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-open-doc]');
     if (b) openDoc((cert.docs || [])[Number(b.dataset.openDoc)]);
@@ -493,6 +501,7 @@ function openCertView(ctx, cert) {
   view.root.querySelector('[data-print-settle]').addEventListener('click', () => {
     printHTML(certSettlementDocument(cert, data), `استمارة تسوية ${cert.certNo}`);
   });
+  return view;
 }
 
 function openCollectionForm(ctx, values = {}) {
@@ -808,6 +817,28 @@ export default {
 
   render(root, ctx) {
     const data = ctx.data;
+    if (ctx.params[0]) {
+      const cert = (data.subsidyCerts || []).find((c) => String(c.id) === ctx.params[0]);
+      if (cert) {
+        const hash = window.location.hash;
+        root.innerHTML = `<div class="card"><div class="card-body">
+          <h2>الشهادة الجمركية ${esc(cert.certNo)}</h2>
+          <div class="row" style="margin-top:12px">
+            <button class="btn btn-primary" type="button" data-view-cert>عرض الشهادة</button>
+            <a class="btn btn-ghost" href="#/subsidy">رجوع للشهادات الجمركية</a>
+          </div></div></div>`;
+        const show = () => {
+          const view = openCertView(ctx, cert, () => window.removeEventListener('hashchange', closeIfMoved));
+          const closeIfMoved = () => { if (window.location.hash !== hash) view.close(); };
+          window.addEventListener('hashchange', closeIfMoved);
+        };
+        root.querySelector('[data-view-cert]').addEventListener('click', show);
+        // لا نكرر نافذة التفاصيل عند تحديث البيانات في الخلفية.
+        if (shownCertHash !== hash) { shownCertHash = hash; show(); }
+        return;
+      }
+    }
+    shownCertHash = null;
     const certs = data.subsidyCerts || [];
     const collections = data.collections || [];
     const supportTotal = certs.reduce((s, c) => s + certSupportTotal(c), 0);
@@ -985,7 +1016,7 @@ export default {
     };
 
     paint();
-    bindBulk({ root, ctx });
+    bindBulk({ root, ctx, labels: bulkLabels('subsidy', data) });
 
     root.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -995,7 +1026,7 @@ export default {
     });
 
     const q = root.querySelector('#sub-q');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); bindBulk({ root, ctx }); }, 220));
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); bindBulk({ root, ctx, labels: bulkLabels('subsidy', data) }); }, 220));
 
     host.addEventListener('click', async (e) => {
       const target = e.target.closest('[data-edit],[data-del],[data-view],[data-docs],[data-edit-client],[data-del-client],[data-edit-item],[data-del-item],[data-add]');
