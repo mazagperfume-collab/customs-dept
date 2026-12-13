@@ -15,6 +15,9 @@ import {
   downloadTemplate, bindBulk
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, qrLabelButton } from '../certificate-qr.js';
+import { bindCertificateRate } from '../exchange-rate.js';
+import { certificateHasAudit, certificateLocked } from '../certificate-audit.js';
+import { showAudit, startCertificateReview } from './certificate-review.js';
 
 const state = { tab: 'certs', q: '' };
 let shownCertHash = null;
@@ -100,6 +103,7 @@ function blankItemLine() {
 
 /** نموذج الشهادة الجمركية — بيانات الشهادة + جدول أصناف متعدد الأسطر. */
 function openCertForm(ctx, values = {}) {
+  if (certificateLocked(values)) return openCertView(ctx, values);
   const data = ctx.data;
   const clients = (data.subsidyClients || []).map((c) => c.name).filter(Boolean);
   const items = (values.items && values.items.length ? values.items : [blankItemLine()])
@@ -123,7 +127,7 @@ function openCertForm(ctx, values = {}) {
     { name: 'invDate', label: 'تاريخ الفاتورة', type: 'date' },
     { name: 'orderNo', label: 'رقم الطلبية' },
     { name: 'currency', label: 'نوع العملة', type: 'select', options: SUBSIDY_CURRENCIES },
-    { name: 'exchangeRate', label: 'سعر الصرف للعملة', type: 'number', step: '0.0001' },
+    { name: 'exchangeRate', label: 'سعر الصرف (ج.م لكل وحدة)', type: 'number', step: '0.0001' },
     { name: 'shippingType', label: 'نظام الشحن', type: 'select', options: SHIPPING_TYPES },
     { name: 'customOffice', label: 'الجمرك', type: 'select', options: CUSTOMS_OFFICES, allowBlank: true, blankLabel: 'اختر الجمرك' },
     { name: 'shippingPort', label: 'ميناء الشحن', type: 'select', options: PORTS, allowBlank: true, blankLabel: 'اختر الميناء' },
@@ -134,7 +138,8 @@ function openCertForm(ctx, values = {}) {
     { name: 'inwardNo', label: 'رقم الملف الوارد' },
     { name: 'inwardDate', label: 'تاريخ الوارد', type: 'date' },
     { name: 'councilFormNo', label: 'رقم استمارة المجلس التصديري' },
-    { name: 'status', label: 'حالة الملف', type: 'select', options: SUBSIDY_STATUS },
+    { name: 'status', label: 'حالة الملف', type: 'select', options: SUBSIDY_STATUS,
+      help: certificateHasAudit(values) ? 'من تفاصيل الشهادة تقدر تقفلها مرة تانية بعد التعديل.' : 'اختيار حالة من «تم التقديم» وما بعدها يقفل الشهادة عند الحفظ.' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
   ];
 
@@ -163,8 +168,8 @@ function openCertForm(ctx, values = {}) {
     errorBox.innerHTML = `${icon('alert')}<div>${esc(msg)}</div>`;
     errorBox.scrollIntoView({ block: 'nearest' });
   };
-  const rate = () => parseNum(document.getElementById('f_exchangeRate').value);
-  const year = () => String(document.getElementById('f_certYear').value || '');
+  const rate = () => parseNum(modal.root.querySelector('#f_exchangeRate').value);
+  const year = () => String(modal.root.querySelector('#f_certYear').value || '');
 
   const itemOptions = () => {
     const y = year();
@@ -271,9 +276,10 @@ function openCertForm(ctx, values = {}) {
     paint();
   });
   ['f_exchangeRate', 'f_certYear'].forEach((id) => {
-    const el = document.getElementById(id);
+    const el = modal.root.querySelector(`#${id}`);
     if (el) el.addEventListener('input', () => { paint(); });
   });
+  const fxReference = bindCertificateRate(modal.root, values);
 
   modal.root.querySelector('[data-save]').addEventListener('click', async () => {
     const vals = readForm(fields);
@@ -309,14 +315,17 @@ function openCertForm(ctx, values = {}) {
       totInvEGP: totEGP,
       totNetTon: totTons || parseNum(vals.totNetTon),
       exchangeRate: rate(),
+      fxReference: fxReference(),
       diffTon: Math.round((parseNum(vals.blNetTon) - (totTons || parseNum(vals.totNetTon))) * 1000) / 1000,
       localPercent: cleanItems[0].localPercent,
       supportPercent: cleanItems[0].supportPercent,
       itemCode: cleanItems[0].code,
       items: cleanItems
     };
-    if (values.id) await ctx.store.update('subsidyCerts', values.id, payload);
-    else await ctx.store.insert('subsidyCerts', payload);
+    try {
+      if (values.id) await ctx.store.update('subsidyCerts', values.id, payload);
+      else await ctx.store.insert('subsidyCerts', payload);
+    } catch (err) { return showError(err.message || 'تعذر حفظ الشهادة.'); }
     modal.close();
     toast('تم حفظ الشهادة', 'ok');
     ctx.refresh();
@@ -425,6 +434,11 @@ export function certSettlementDocument(cert, data) {
 }
 
 function openCertView(ctx, cert, onClose = null) {
+  if (!cert) return;
+  const locked = certificateLocked(cert);
+  const audited = certificateHasAudit(cert);
+  const action = locked ? 'unlock' : audited ? 'relock' : 'submit';
+  const actionLabel = locked ? 'فك القفل' : audited ? 'قفل مرة أخرى' : 'تم التقديم: اقفل الشهادة';
   const data = ctx.data;
   const items = cert.items || [];
   const cols = (data.collections || []).filter((c) => String(c.certNo) === String(cert.certNo));
@@ -435,6 +449,7 @@ function openCertView(ctx, cert, onClose = null) {
     onClose,
     wide: true,
     body: `
+      ${locked ? `<div class="notice" style="margin-bottom:12px">${icon('lock')}<div>الشهادة مقفولة بعد التقديم. العرض والطباعة متاحين، والتعديل يحتاج فك القفل مع تسجيل السبب.</div></div>` : ''}
       <div class="row" style="margin-bottom:12px">
         ${pill(`العميل: ${cert.clientName || '—'}`, 'primary')}
         ${pill(`التاريخ: ${fmtDate(cert.certDate)}`, 'muted')}
@@ -476,18 +491,40 @@ function openCertView(ctx, cert, onClose = null) {
       })}
       <div class="section-title" style="margin-top:16px">مستندات الشهادة</div>
       <div id="cert-docs" class="row">${docsBadges(cert.docs)}</div>
-      <button class="btn btn-ghost btn-sm" id="cert-docs-btn" style="margin-top:8px">${icon('file', 16)} إدارة المستندات</button>`,
+      ${locked ? '' : `<button class="btn btn-ghost btn-sm" id="cert-docs-btn" style="margin-top:8px">${icon('file', 16)} إدارة المستندات</button>`}
+      <div class="row cert-review-actions">
+        <button type="button" class="btn btn-soft btn-sm" data-cert-review>${icon('lock', 16)} ${actionLabel}</button>
+        ${audited ? `<button type="button" class="btn btn-ghost btn-sm" data-cert-audit>${icon('clock', 16)} سجل التعديلات</button>` : ''}
+        ${locked ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-cert-edit>${icon('edit', 16)} تعديل الشهادة</button>`}
+      </div>`,
     footer: `${qrLabelButton()}
              <button class="btn btn-primary" data-print-settle>${icon('print', 16)} طباعة استمارة التسوية</button>
              <button class="btn btn-ghost" data-close>إغلاق</button>`
   });
 
   bindLabelButton(view.root, 'subsidy', cert);
+  view.root.querySelector('[data-cert-audit]')?.addEventListener('click', () => showAudit(ctx.store.find('subsidyCerts', cert.id) || cert));
+  view.root.querySelector('[data-cert-edit]')?.addEventListener('click', () => {
+    const live = ctx.store.find('subsidyCerts', cert.id);
+    if (!live) return;
+    view.close();
+    openCertForm(ctx, live);
+  });
+  view.root.querySelector('[data-cert-review]').addEventListener('click', () => {
+    startCertificateReview(ctx, cert, action, (saved) => {
+      const currentHash = window.location.hash;
+      view.close();
+      ctx.refresh();
+      const onMove = () => { if (window.location.hash !== currentHash) refreshed.close(); };
+      const refreshed = openCertView(ctx, saved, () => window.removeEventListener('hashchange', onMove));
+      if (refreshed) window.addEventListener('hashchange', onMove);
+    });
+  });
   view.root.querySelector('#cert-docs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-open-doc]');
     if (b) openDoc((cert.docs || [])[Number(b.dataset.openDoc)]);
   });
-  view.root.querySelector('#cert-docs-btn').addEventListener('click', () => {
+  view.root.querySelector('#cert-docs-btn')?.addEventListener('click', () => {
     openDocsManager({
       title: `مستندات الشهادة ${cert.certNo}`,
       docs: cert.docs || [],
@@ -900,8 +937,8 @@ export default {
             { label: 'المحصل', align: 'end', render: (r) => fmtNum(collectedNetForCert(collections, r.certNo)) },
             { label: 'إجراءات', align: 'end', render: (r) => `<div class="row-actions">
                 <button class="btn btn-ghost btn-sm" data-view="${esc(r.id)}">عرض</button>
-                <button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
-                <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>
+                ${certificateLocked(r) ? pill('مقفولة', 'info') : `<button class="btn btn-ghost btn-sm" data-edit="${esc(r.id)}">تعديل</button>
+                <button class="btn btn-danger btn-sm" data-del="${esc(r.id)}">حذف</button>`}
               </div>` }
           ],
           rows,
@@ -1016,7 +1053,9 @@ export default {
     };
 
     paint();
-    bindBulk({ root, ctx, labels: bulkLabels('subsidy', data) });
+    const bindActions = () => bindBulk({ root, ctx, labels: bulkLabels('subsidy', data),
+      canRemove: (collection, id) => collection !== 'subsidyCerts' || !certificateLocked(ctx.store.find(collection, id)) });
+    bindActions();
 
     root.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1026,7 +1065,7 @@ export default {
     });
 
     const q = root.querySelector('#sub-q');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); bindBulk({ root, ctx, labels: bulkLabels('subsidy', data) }); }, 220));
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); bindActions(); }, 220));
 
     host.addEventListener('click', async (e) => {
       const target = e.target.closest('[data-edit],[data-del],[data-view],[data-docs],[data-edit-client],[data-del-client],[data-edit-item],[data-del-item],[data-add]');
@@ -1053,7 +1092,8 @@ export default {
       if (d.del) {
         const row = data.subsidyCerts.find((c) => c.id === d.del);
         if (await confirmAction({ title: 'حذف شهادة', message: `سيتم حذف الشهادة ${row.certNo}.`, confirmLabel: 'حذف', danger: true })) {
-          await ctx.store.remove('subsidyCerts', row.id);
+          try { await ctx.store.remove('subsidyCerts', row.id); }
+          catch (err) { toast(err.message || 'تعذر الحذف', 'err'); return; }
           toast('تم الحذف', 'ok');
           ctx.refresh();
         }

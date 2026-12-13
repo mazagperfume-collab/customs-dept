@@ -3,6 +3,7 @@
  */
 import { overview, fmtDate, fmtNum, fmtQty, fmtEGP, fmtDays, daysKind, inboundStats } from '../calc.js';
 import { icon, esc, pill, dataTable, bindRowClicks } from '../ui.js';
+import { openDeadlineCalendar } from '../deadline-calendar.js';
 
 function kpi({ label, value, sub, tone = '', iconName = 'chart' }) {
   return `<div class="kpi-card ${tone}">
@@ -114,7 +115,10 @@ export default {
         <div class="card">
           <div class="card-head">
             <h2>رادار المهل الجمركية والضمانات</h2>
-            <span class="hint">${radarRows.length} شهادة غير مسواة</span>
+            <div class="row">
+              <span class="hint">${radarRows.length} شهادة غير مسواة</span>
+              <button class="btn btn-soft btn-sm no-print" type="button" data-deadline-calendar>${icon('download', 16)} تصدير المهل للتقويم</button>
+            </div>
           </div>
           <div class="card-body tight" id="radar-table">
             ${dataTable({
@@ -143,6 +147,7 @@ export default {
       </div>
     `;
 
+    root.querySelector('[data-deadline-calendar]').addEventListener('click', () => openDeadlineCalendar(ctx.store.state));
     const radar = root.querySelector('#radar-table');
     if (radar) {
       bindRowClicks(radar, radarRows, (r) => ctx.go(`#/inbounds/${r.inb.id}`));

@@ -47,6 +47,7 @@ const PATHS = {
   link: '<path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>',
   file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
   money: '<path d="M12 2v20"/><path d="M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.5 9.2 9.5 12 9.5s5 1.1 5 3-2.2 3-5 3-5-1.1-5-3"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
   qr: '<rect x="3" y="3" width="6" height="6"/><rect x="15" y="3" width="6" height="6"/><rect x="3" y="15" width="6" height="6"/><path d="M15 15h3v3h3v3h-6zM21 14v1"/>',
   camera: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
@@ -279,7 +280,7 @@ export function dataTable({
  * يفعّل الحذف الجماعي لكل جدول مُعلَّم بالخيار selectable داخل root.
  * after() اختياري (مثال: إعادة حساب التسويات بعد حذف شهادات الصادر).
  */
-export function bindBulk({ root, ctx, after = null, labels = null }) {
+export function bindBulk({ root, ctx, after = null, labels = null, canRemove = null }) {
   root.querySelectorAll('[data-bulk]').forEach((wrap) => {
     if (wrap.dataset.bound) return;
     wrap.dataset.bound = '1';
@@ -316,6 +317,10 @@ export function bindBulk({ root, ctx, after = null, labels = null }) {
         const ids = selected();
         if (!ids.length) return;
         const coll = wrap.dataset.bulkColl;
+        if (canRemove && ids.some((id) => !canRemove(coll, id))) {
+          toast('المجموعة فيها شهادة مقفولة. فك القفل أو شيل تحديدها قبل الحذف.', 'err');
+          return;
+        }
         const noun = wrap.dataset.bulkNoun || 'سجل';
         const note = wrap.dataset.bulkNote || '';
         const ok = await confirmAction({
@@ -326,7 +331,14 @@ export function bindBulk({ root, ctx, after = null, labels = null }) {
         });
         if (!ok) return;
         btn.disabled = true;
-        for (const id of ids) await ctx.store.remove(coll, id);
+        try {
+          if (canRemove && ids.some((id) => !canRemove(coll, id))) throw new Error('فيه شهادة اتقفلت قبل الحذف؛ راجع التحديد.');
+          for (const id of ids) await ctx.store.remove(coll, id);
+        } catch (err) {
+          toast(err.message || 'تعذر الحذف', 'err');
+          ctx.refresh();
+          return;
+        }
         if (after) await after();
         toast(`تم حذف ${ids.length} ${noun}`, 'ok');
         ctx.refresh();
@@ -573,8 +585,10 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
   });
 
   modal.root.querySelector('[data-save]').addEventListener('click', async () => {
-    await onSave(list);
-    modal.close();
+    try {
+      await onSave(list);
+      modal.close();
+    } catch (err) { showError(err.message || 'تعذر حفظ المستندات.'); }
   });
 
   paint();

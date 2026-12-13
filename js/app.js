@@ -58,8 +58,8 @@ function instrumentStore(target, engine) {
     return created;
   };
   const wrapUpdate = target.update.bind(target);
-  target.update = async (coll, id, patch) => {
-    const row = await wrapUpdate(coll, id, patch);
+  target.update = async (coll, id, patch, options) => {
+    const row = await wrapUpdate(coll, id, patch, options);
     if (row) engine.enqueuePut(coll, row);
     return row;
   };

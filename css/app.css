@@ -564,3 +564,14 @@ table.data td .small { line-height: 1.4; }
   }
   .cert-label-page + .cert-label-page { break-before: page; }
 }
+
+/* ---------- سعر الصرف ومراجعة الشهادات ---------- */
+.cert-fx-use[hidden] { display: none; }
+.cert-fx-use { align-self: flex-start; }
+.cert-review-actions { margin-top: 12px; }
+.cert-audit-list { margin: 0; padding-inline-start: 1.4em; }
+.cert-audit-list > li { padding: 7px 0 10px; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+.cert-audit-list > li:last-child { border-bottom: 0; }
+.cert-audit-list ul { padding-inline-start: 1.3em; }
+.cert-audit-value { white-space: pre-wrap; }
+.cert-audit-error { color: var(--danger); margin-top: 6px; }

@@ -7,6 +7,7 @@
  * وأضف سيرفرًا — بدون تغيير أي شاشة.
  */
 import { APP, COLLECTIONS, LEGACY_KEYS } from './schema.js';
+import { SUBMISSION_COLL, LOCK_ERROR, applyCertificateChange, certificateLocked, initCertificateLock } from './certificate-audit.js';
 
 let counter = 0;
 export function uid(prefix = 'r') {
@@ -184,9 +185,10 @@ export class Store {
   find(coll, id) { return this.list(coll).find((row) => row.id === id) || null; }
 
   async insert(coll, values) {
-    const row = this.normalize(coll, { ...values, id: values.id || uid(coll.slice(0, 3)) });
+    let row = this.normalize(coll, { ...values, id: values.id || uid(coll.slice(0, 3)) });
     row.createdAt = new Date().toISOString();
     row.updatedAt = row.createdAt;
+    if (coll === SUBMISSION_COLL) row = initCertificateLock(row, this.state.settings.preparedBy, row.createdAt);
     this.state[coll] = [row, ...this.list(coll)];
     await this.persist();
     return row;
@@ -197,18 +199,20 @@ export class Store {
       const row = this.normalize(coll, { ...values, id: values.id || uid(coll.slice(0, 3)) });
       row.createdAt = row.createdAt || new Date().toISOString();
       row.updatedAt = new Date().toISOString();
-      return row;
+      return coll === SUBMISSION_COLL ? initCertificateLock(row, this.state.settings.preparedBy, row.updatedAt) : row;
     });
     this.state[coll] = [...prepared, ...this.list(coll)];
     await this.persist();
     return prepared;
   }
 
-  async update(coll, id, patch) {
+  async update(coll, id, patch, audit = {}) {
     let updated = null;
     this.state[coll] = this.list(coll).map((row) => {
       if (row.id !== id) return row;
-      updated = { ...row, ...patch, id: row.id, createdAt: row.createdAt, updatedAt: new Date().toISOString() };
+      const at = new Date().toISOString();
+      const values = coll === SUBMISSION_COLL ? applyCertificateChange(row, patch, { ...audit, by: audit.by || this.state.settings.preparedBy, at }) : patch;
+      updated = { ...row, ...values, id: row.id, createdAt: row.createdAt, updatedAt: at };
       return updated;
     });
     await this.persist();
@@ -222,6 +226,7 @@ export class Store {
   }
 
   async remove(coll, id) {
+    if (coll === SUBMISSION_COLL && certificateLocked(this.find(coll, id))) throw new Error(LOCK_ERROR);
     this.state[coll] = this.list(coll).filter((row) => row.id !== id);
     await this.persist();
   }
