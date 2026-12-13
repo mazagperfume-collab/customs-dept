@@ -333,53 +333,32 @@ export function bindBulk({ root, ctx, labels = null, canRemove = null, selection
       const snapshot = ctx.store.snapshot();
       const plan = bulkDeletePlan(snapshot, coll, targets);
       if (plan.rows.length !== targets.length) { toast('السجلات اتغيرت. حدّدها من جديد.', 'err'); ctx.refresh(); return; }
-      const key = 'حذف';
       const note = wrap.dataset.bulkNote || '';
       const { root: modal, close } = openModal({
         title: `حذف ${targets.length} ${noun}`,
         body: `<p>سيتم حذف ${targets.length} ${esc(noun)} من الجدول، بما في ذلك المحدد في الصفحات الأخرى.</p>
           ${note ? `<p class="small muted bulk-confirm-line">${esc(note)}</p>` : ''}
           ${['inbounds','outbounds','boms'].includes(coll) ? `<div class="notice ${plan.affected.length ? 'warn' : ''} bulk-confirm-line" data-bulk-impact>${icon('alert',16)}<div>عدد شهادات الصادر اللي هتتأثر تسوياتها: <strong>${plan.affected.length}</strong>${plan.affected.length ? `<br>${esc(plan.affected.slice(0,6).join('، '))}${plan.affected.length > 6 ? '…' : ''}` : ''}</div></div>` : ''}
-          <p class="small bulk-confirm-line">هننزّل نسخة احتياطية كاملة قبل الحذف. احفظ الملف قبل ما تكمل، وتقدر تستعيده من الإعدادات.</p>
+          <p class="small bulk-confirm-line">بالضغط على «تأكيد الحذف» يبدأ تنزيل نسخة احتياطية كاملة قبل حذف المحدد. تقدر تستعيدها من الإعدادات.</p>
           ${ctx.sync?.configured ? '<p class="small bulk-confirm-line">المزامنة مفعّلة، فالحذف هيتنقل للأجهزة المتصلة.</p>' : ''}
-          <div class="field bulk-confirm-line"><label for="bulk-confirm-word">اكتب «حذف» للتأكيد</label><input id="bulk-confirm-word" autocomplete="off"></div>
-          <label class="check-row bulk-confirm-line"><input type="checkbox" data-bulk-backup-ok disabled> حفظت النسخة الاحتياطية</label>
           <p class="small bulk-confirm-line" role="status" data-bulk-message></p>`,
-        footer: `<button class="btn btn-soft" type="button" data-bulk-backup>${icon('download',16)} تنزيل النسخة الاحتياطية</button>
-          <button class="btn btn-danger" type="button" data-bulk-commit disabled>تأكيد الحذف</button><button class="btn btn-ghost" type="button" data-close>إلغاء</button>`
+        footer: `<button class="btn btn-danger" type="button" data-bulk-commit>تأكيد الحذف</button><button class="btn btn-ghost" type="button" data-close>إلغاء</button>`
       });
-      const field = modal.querySelector('#bulk-confirm-word');
-      const ack = modal.querySelector('[data-bulk-backup-ok]');
       const go = modal.querySelector('[data-bulk-commit]');
       const message = modal.querySelector('[data-bulk-message]');
-      let downloaded = false, busy = false;
-      const backupBtn = modal.querySelector('[data-bulk-backup]');
-      const review = () => {
-        backupBtn.disabled = busy || field.value.trim() !== key;
-        go.disabled = busy || !downloaded || field.value.trim() !== key || !ack.checked;
-      };
-      field.addEventListener('input',review); ack.addEventListener('change',review);
-      backupBtn.addEventListener('click', () => {
-        if (backupBtn.disabled) return;
-        const name = `customs-before-delete-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
-        downloadBlob(name, new Blob([JSON.stringify(snapshot,null,2)], { type:'application/json' }));
-        downloaded = true;
-        ack.disabled = false;
-        review();
-        message.textContent = 'بدأ تنزيل النسخة. اتأكد إن الملف اتخزن على جهازك قبل التأكيد.';
-      });
-      review();
       go.addEventListener('click', async () => {
         if (go.disabled) return;
-        busy = true; review();
+        go.disabled = true;
         try {
           if (JSON.stringify(ctx.store.snapshot()) !== JSON.stringify(snapshot)) {
             message.textContent = 'البيانات اتغيرت بعد المعاينة. اقفل النافذة وراجع العدد وخد نسخة جديدة.';
             return;
           }
+          const filename = `customs-before-delete-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
+          downloadBlob(filename, new Blob([JSON.stringify(snapshot,null,2)], { type:'application/json' }));
           await ctx.store.commitBulkDelete(coll, targets, plan.next);
           chosen.clear(); close(); ctx.refresh(); toast(`تم حذف ${targets.length} ${noun}`, 'ok');
-        } catch (err) { busy = false; message.textContent = err.message || 'تعذر الحذف.'; review(); }
+        } catch (err) { message.textContent = err.message || 'تعذر الحذف.'; go.disabled = false; }
       });
     });
     sync();
