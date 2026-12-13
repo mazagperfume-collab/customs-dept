@@ -76,6 +76,13 @@ function instrumentStore(target, engine) {
     if (row) engine.enqueuePut(coll, row);
     return row;
   };
+  const wrapBulkDelete = target.commitBulkDelete.bind(target);
+  target.commitBulkDelete = async (coll, ids, next) => {
+    const result = await wrapBulkDelete(coll, ids, next);
+    engine.enqueueManyDeletes(coll, result.removed.map((r) => r.id));
+    engine.enqueueManyPuts('outbounds', result.changedExports);
+    return result;
+  };
   const wrapRemove = target.remove.bind(target);
   target.remove = async (coll, id) => {
     const res = await wrapRemove(coll, id);

@@ -163,10 +163,7 @@ export default {
     bindBulk({
       root,
       ctx,
-      after: async () => {
-        const recalculated = recalcFIFO(ctx.store.state);
-        await ctx.store.replaceCollection('outbounds', recalculated.outbounds);
-      }
+
     });
 
     host.addEventListener('click', async (e) => {

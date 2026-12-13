@@ -20,6 +20,7 @@ import { bindAcidAutofill, shipmentFormValues } from '../acid-autofill.js';
 import { certificateHash } from '../certificate-qr.js';
 
 const PAGE_SIZE = 60;
+const selectedShipments = new Set();
 const state = { q: '', status: '', type: '', page: 0 };
 
 const STATUS_KIND = {
@@ -126,6 +127,7 @@ export default {
 
   actions(params, data) {
     if (params[0]) {
+      selectedShipments.clear();
       return `<a class="btn btn-ghost btn-sm" href="#/shipments">← القائمة</a>`;
     }
     return `<button class="btn btn-soft btn-sm" data-action="nafeza">${icon('upload', 16)} استيراد من نافذة</button>
@@ -178,7 +180,7 @@ export default {
         <div class="card-body tight" id="sh-table"></div>
         ${pages > 1 ? `<div class="card-body row" data-shipment-pager>
           <button type="button" class="btn btn-soft btn-sm" data-shipment-page="-1" ${state.page === 0 ? 'disabled' : ''}>السابق</button>
-          <span class="small">صفحة ${state.page + 1} من ${pages} · التحديد للصفحة الحالية</span>
+          <span class="small">صفحة ${state.page + 1} من ${pages} · تحديد الكل يشمل كل نتائج البحث</span>
           <button type="button" class="btn btn-soft btn-sm" data-shipment-page="1" ${state.page + 1 >= pages ? 'disabled' : ''}>التالي</button>
         </div>` : ''}
       </div>`;
@@ -215,7 +217,7 @@ export default {
       bulkNote: 'شهادات الوارد المرتبطة بها لن تُحذف.',
       empty: 'لا توجد شحنات مسجلة'
     });
-    bindBulk({ root, ctx });
+    bindBulk({ root, ctx, selection: selectedShipments, scopeIds: matches.map((row) => row.id) });
 
     bindRowClicks(table, rows, (row) => ctx.go(`#/shipments/${row.id}`));
     table.addEventListener('click', async (e) => {
@@ -248,9 +250,9 @@ export default {
       root.querySelector('.card')?.scrollIntoView({block: 'start'});
     }));
     const q = root.querySelector('#sh-q');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); state.page = 0; this.render(root, ctx); }, 220));
-    root.querySelector('#sh-status').addEventListener('change', (e) => { state.status = e.target.value; state.page = 0; this.render(root, ctx); });
-    root.querySelector('#sh-type').addEventListener('change', (e) => { state.type = e.target.value; state.page = 0; this.render(root, ctx); });
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); state.page = 0; selectedShipments.clear(); this.render(root, ctx); }, 220));
+    root.querySelector('#sh-status').addEventListener('change', (e) => { state.status = e.target.value; state.page = 0; selectedShipments.clear(); this.render(root, ctx); });
+    root.querySelector('#sh-type').addEventListener('change', (e) => { state.type = e.target.value; state.page = 0; selectedShipments.clear(); this.render(root, ctx); });
   }
 };
 

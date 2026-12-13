@@ -474,10 +474,7 @@ export default {
       root,
       ctx,
       labels: bulkLabels('outbounds', data),
-      after: async () => {
-        const recalculated = recalcFIFO(ctx.store.state);
-        await ctx.store.replaceCollection('outbounds', recalculated.outbounds);
-      }
+
     });
 
     bindRowClicks(table, rows, (row) => ctx.go(`#/outbounds/${row.id}`));

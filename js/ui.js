@@ -1,6 +1,7 @@
 /**
  * أدوات الواجهة المشتركة: نصوص آمنة، أيقونات، جداول، نماذج، تنبيهات، تصدير.
  */
+import { bulkDeletePlan } from './bulk-delete.js';
 import { fmtDate, fmtNum, parseNum } from './calc.js';
 
 /* ------------------------------- نصوص آمنة ------------------------------- */
@@ -270,6 +271,7 @@ export function dataTable({
   if (!selectable) return table;
   return `<div class="bulk-wrap" data-bulk data-bulk-coll="${esc(bulkCollection)}" data-bulk-noun="${esc(bulkNoun)}" data-bulk-note="${esc(bulkNote)}">
     <div class="bulk-bar no-print">
+      <button class="btn btn-soft btn-sm" type="button" data-bulk-all>تحديد الكل</button>
       <span class="small muted" data-bulk-info>لم يتم تحديد أي صف</span>
       <button class="btn btn-danger btn-sm" data-bulk-del disabled>${icon('trash', 16)} ${esc(bulkLabel)} (<span data-bulk-count>0</span>)</button>
     </div>
@@ -277,74 +279,109 @@ export function dataTable({
   </div>`;
 }
 
-/**
- * يفعّل الحذف الجماعي لكل جدول مُعلَّم بالخيار selectable داخل root.
- * after() اختياري (مثال: إعادة حساب التسويات بعد حذف شهادات الصادر).
- */
-export function bindBulk({ root, ctx, after = null, labels = null, canRemove = null }) {
+/** اختيار كل نتائج الجدول بما فيها الصفحات الأخرى والحذف بعد المعاينة والنسخة الاحتياطية. */
+export function bindBulk({ root, ctx, labels = null, canRemove = null, selection = null, scopeIds = null }) {
   root.querySelectorAll('[data-bulk]').forEach((wrap) => {
     if (wrap.dataset.bound) return;
     wrap.dataset.bound = '1';
+    const coll = wrap.dataset.bulkColl;
+    const noun = wrap.dataset.bulkNoun || 'سجل';
     const boxes = () => Array.from(wrap.querySelectorAll('tbody input.row-check'));
+    const ids = [...new Set((scopeIds || boxes().map((b) => b.dataset.id)).map(String).filter(Boolean))];
+    const allowed = new Set(ids);
+    const chosen = selection || new Set();
+    for (const id of chosen) if (!allowed.has(id)) chosen.delete(id);
+    const selected = () => ids.filter((id) => chosen.has(id));
     const all = wrap.querySelector('[data-check-all]');
+    const allBtn = wrap.querySelector('[data-bulk-all]');
     const btn = wrap.querySelector('[data-bulk-del]');
     const countEl = wrap.querySelector('[data-bulk-count]');
     const infoEl = wrap.querySelector('[data-bulk-info]');
-    const selected = () => boxes().filter((b) => b.checked).map((b) => b.dataset.id).filter(Boolean);
     let printBtn;
-    if (labels && labels.collection === wrap.dataset.bulkColl && btn) {
+    if (labels && labels.collection === coll && btn) {
       printBtn = document.createElement('button');
-      printBtn.type = 'button';
-      printBtn.className = 'btn btn-soft btn-sm';
+      printBtn.type = 'button'; printBtn.className = 'btn btn-soft btn-sm';
       printBtn.innerHTML = `${icon('qr', 16)} طباعة ملصقات المحدد`;
       printBtn.addEventListener('click', () => labels.preview(selected()));
       btn.before(printBtn);
     }
     const sync = () => {
-      const total = boxes();
-      const n = total.filter((b) => b.checked).length;
+      const n = selected().length;
+      boxes().forEach((box) => { box.checked = chosen.has(box.dataset.id); });
       if (countEl) countEl.textContent = String(n);
       if (btn) btn.disabled = n === 0;
       if (printBtn) printBtn.disabled = n === 0;
-      if (infoEl) infoEl.textContent = n ? `تم تحديد ${n} من ${total.length}` : 'لم يتم تحديد أي صف';
-      if (all) all.checked = n > 0 && n === total.length;
+      if (infoEl) infoEl.textContent = n ? `تم تحديد ${n} من ${ids.length}` : `لم يتم تحديد أي صف من ${ids.length}`;
+      if (all) { all.checked = n > 0 && n === ids.length; all.indeterminate = n > 0 && n < ids.length; }
+      if (allBtn) allBtn.textContent = n > 0 && n === ids.length ? 'إلغاء تحديد الكل' : 'تحديد الكل';
     };
+    const chooseAll = (on) => { chosen.clear(); if (on) ids.forEach((id) => chosen.add(id)); sync(); };
+    allBtn?.addEventListener('click', () => chooseAll(selected().length !== ids.length));
     wrap.addEventListener('change', (e) => {
-      if (all && e.target === all) boxes().forEach((b) => { b.checked = all.checked; });
-      if ((all && e.target === all) || (e.target.classList && e.target.classList.contains('row-check'))) sync();
+      if (e.target === all) chooseAll(all.checked);
+      if (e.target.matches('input.row-check')) {
+        if (e.target.checked) chosen.add(e.target.dataset.id); else chosen.delete(e.target.dataset.id);
+        sync();
+      }
     });
-    if (btn) {
-      btn.addEventListener('click', async () => {
-        const ids = selected();
-        if (!ids.length) return;
-        const coll = wrap.dataset.bulkColl;
-        if (canRemove && ids.some((id) => !canRemove(coll, id))) {
-          toast('المجموعة فيها شهادة مقفولة. فك القفل أو شيل تحديدها قبل الحذف.', 'err');
-          return;
-        }
-        const noun = wrap.dataset.bulkNoun || 'سجل';
-        const note = wrap.dataset.bulkNote || '';
-        const ok = await confirmAction({
-          title: `حذف ${ids.length} ${noun}`,
-          message: `سيتم حذف ${ids.length} ${noun} نهائيًا.${note ? ' ' + note : ''}`,
-          confirmLabel: 'حذف المحدد',
-          danger: true
-        });
-        if (!ok) return;
-        btn.disabled = true;
-        try {
-          if (canRemove && ids.some((id) => !canRemove(coll, id))) throw new Error('فيه شهادة اتقفلت قبل الحذف؛ راجع التحديد.');
-          for (const id of ids) await ctx.store.remove(coll, id);
-        } catch (err) {
-          toast(err.message || 'تعذر الحذف', 'err');
-          ctx.refresh();
-          return;
-        }
-        if (after) await after();
-        toast(`تم حذف ${ids.length} ${noun}`, 'ok');
-        ctx.refresh();
+    btn?.addEventListener('click', () => {
+      const targets = selected();
+      if (!targets.length) return;
+      if (canRemove && targets.some((id) => !canRemove(coll,id))) {
+        toast('المجموعة فيها شهادة مقفولة. فك القفل أو شيل تحديدها قبل الحذف.', 'err'); return;
+      }
+      const snapshot = ctx.store.snapshot();
+      const plan = bulkDeletePlan(snapshot, coll, targets);
+      if (plan.rows.length !== targets.length) { toast('السجلات اتغيرت. حدّدها من جديد.', 'err'); ctx.refresh(); return; }
+      const key = 'حذف';
+      const note = wrap.dataset.bulkNote || '';
+      const { root: modal, close } = openModal({
+        title: `حذف ${targets.length} ${noun}`,
+        body: `<p>سيتم حذف ${targets.length} ${esc(noun)} من الجدول، بما في ذلك المحدد في الصفحات الأخرى.</p>
+          ${note ? `<p class="small muted bulk-confirm-line">${esc(note)}</p>` : ''}
+          ${['inbounds','outbounds','boms'].includes(coll) ? `<div class="notice ${plan.affected.length ? 'warn' : ''} bulk-confirm-line" data-bulk-impact>${icon('alert',16)}<div>عدد شهادات الصادر اللي هتتأثر تسوياتها: <strong>${plan.affected.length}</strong>${plan.affected.length ? `<br>${esc(plan.affected.slice(0,6).join('، '))}${plan.affected.length > 6 ? '…' : ''}` : ''}</div></div>` : ''}
+          <p class="small bulk-confirm-line">هننزّل نسخة احتياطية كاملة قبل الحذف. احفظ الملف قبل ما تكمل، وتقدر تستعيده من الإعدادات.</p>
+          ${ctx.sync?.configured ? '<p class="small bulk-confirm-line">المزامنة مفعّلة، فالحذف هيتنقل للأجهزة المتصلة.</p>' : ''}
+          <div class="field bulk-confirm-line"><label for="bulk-confirm-word">اكتب «حذف» للتأكيد</label><input id="bulk-confirm-word" autocomplete="off"></div>
+          <label class="check-row bulk-confirm-line"><input type="checkbox" data-bulk-backup-ok disabled> حفظت النسخة الاحتياطية</label>
+          <p class="small bulk-confirm-line" role="status" data-bulk-message></p>`,
+        footer: `<button class="btn btn-soft" type="button" data-bulk-backup>${icon('download',16)} تنزيل النسخة الاحتياطية</button>
+          <button class="btn btn-danger" type="button" data-bulk-commit disabled>تأكيد الحذف</button><button class="btn btn-ghost" type="button" data-close>إلغاء</button>`
       });
-    }
+      const field = modal.querySelector('#bulk-confirm-word');
+      const ack = modal.querySelector('[data-bulk-backup-ok]');
+      const go = modal.querySelector('[data-bulk-commit]');
+      const message = modal.querySelector('[data-bulk-message]');
+      let downloaded = false, busy = false;
+      const backupBtn = modal.querySelector('[data-bulk-backup]');
+      const review = () => {
+        backupBtn.disabled = busy || field.value.trim() !== key;
+        go.disabled = busy || !downloaded || field.value.trim() !== key || !ack.checked;
+      };
+      field.addEventListener('input',review); ack.addEventListener('change',review);
+      backupBtn.addEventListener('click', () => {
+        if (backupBtn.disabled) return;
+        const name = `customs-before-delete-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
+        downloadBlob(name, new Blob([JSON.stringify(snapshot,null,2)], { type:'application/json' }));
+        downloaded = true;
+        ack.disabled = false;
+        review();
+        message.textContent = 'بدأ تنزيل النسخة. اتأكد إن الملف اتخزن على جهازك قبل التأكيد.';
+      });
+      review();
+      go.addEventListener('click', async () => {
+        if (go.disabled) return;
+        busy = true; review();
+        try {
+          if (JSON.stringify(ctx.store.snapshot()) !== JSON.stringify(snapshot)) {
+            message.textContent = 'البيانات اتغيرت بعد المعاينة. اقفل النافذة وراجع العدد وخد نسخة جديدة.';
+            return;
+          }
+          await ctx.store.commitBulkDelete(coll, targets, plan.next);
+          chosen.clear(); close(); ctx.refresh(); toast(`تم حذف ${targets.length} ${noun}`, 'ok');
+        } catch (err) { busy = false; message.textContent = err.message || 'تعذر الحذف.'; review(); }
+      });
+    });
     sync();
   });
 }

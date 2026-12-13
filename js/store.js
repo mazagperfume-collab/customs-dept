@@ -260,6 +260,26 @@ export class Store {
     await this.persist();
   }
 
+  async commitBulkDelete(coll, ids, next) {
+    const previous = this.state;
+    const keys = new Set(ids.map(String));
+    if (coll === SUBMISSION_COLL && this.list(coll).some((row) => keys.has(String(row.id)) && certificateLocked(row))) throw new Error(LOCK_ERROR);
+    const removed = this.list(coll).filter((row) => keys.has(String(row.id)));
+    if (removed.length !== keys.size) throw new Error('السجلات اتغيرت؛ راجع التحديد.');
+    const changedExports = [];
+    const before = new Map((previous.outbounds || []).map((row) => [row.id, row]));
+    const outbounds = (next.outbounds || []).map((row) => {
+      if (!before.has(row.id) || JSON.stringify(before.get(row.id)) === JSON.stringify(row)) return row;
+      const updated = { ...row, updatedAt: new Date().toISOString() };
+      changedExports.push(updated);
+      return updated;
+    });
+    this.state = { ...previous, [coll]: next[coll], outbounds };
+    try { await this.persist(); }
+    catch (err) { this.state = previous; throw err; }
+    return { removed, changedExports };
+  }
+
   async remove(coll, id) {
     if (coll === SUBMISSION_COLL && certificateLocked(this.find(coll, id))) throw new Error(LOCK_ERROR);
     this.state[coll] = this.list(coll).filter((row) => row.id !== id);

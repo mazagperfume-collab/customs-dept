@@ -154,6 +154,14 @@ export class GitHubSync {
     this.saveQueue();
   }
 
+  enqueueManyDeletes(coll, ids) {
+    if (this.applying || !ids.length) return;
+    const paths = new Set(ids.map((id) => pathOf(coll,id)));
+    this.queue = this.queue.filter((op) => !paths.has(op.path));
+    this.queue.push(...ids.map((id) => ({ op: 'del', path: pathOf(coll,id), coll, id })));
+    this.saveQueue();
+  }
+
   hasPending(path) {
     return this.queue.some((op) => op.path === path);
   }
@@ -258,14 +266,15 @@ export class GitHubSync {
   /* --------------------------------- الرفع -------------------------------- */
 
   // Git tree يدعم محتوى الملف مباشرة: GitHub ينشئ blobs في طلب واحد دون أي تغيير في تنسيق الملفات.
-  async pushPutBatch(verified) {
+  async pushBatch(verified) {
     const cfg = this.cfg;
-    const puts = this.queue.filter((op) => op.op === 'put').slice(0, BATCH_MAX);
-    if (!cfg || puts.length < BATCH_MIN || !globalThis.crypto?.subtle) return false;
+    const ops = this.queue.slice(0, BATCH_MAX);
+    if (!cfg || ops.length < BATCH_MIN || !globalThis.crypto?.subtle) return false;
     const textEncoder = new TextEncoder();
     const candidates = [];
     let bytes = 0;
-    for (const op of puts) {
+    for (const op of ops) {
+      if (op.op === 'del') { candidates.push({ op }); continue; }
       const record = this.findLocal(op.coll, op.id);
       if (!record) continue;
       const content = JSON.stringify(record, null, 1);
@@ -307,6 +316,11 @@ export class GitHubSync {
     for (const item of candidates) {
       const path = item.op.path;
       const remoteSha = files.get(path);
+      if (item.op.op === 'del') {
+        if (remoteSha) writes.push({ path, mode: '100644', type: 'blob', sha: null });
+        completed.push(item);
+        continue;
+      }
       if (remoteSha && remoteSha !== this.index[path]) {
         // نفس سياسة التعارض: النسخة الأحدث تفوز. لا نتجاوز كتابة حصلت على جهاز تاني.
         const raw = await json(`/git/blobs/${remoteSha}`);
@@ -337,7 +351,8 @@ export class GitHubSync {
     let applied = 0;
     for (const item of completed) {
       if (item.remote && pending.has(item.op) && this.applyRemote(item.op.coll, item.op.id, item.remote)) applied++;
-      this.index[item.op.path] = item.sha;
+      if (item.op.op === 'del') delete this.index[item.op.path];
+      else this.index[item.op.path] = item.sha;
       sent.add(item.op);
     }
     this.queue = this.queue.filter((op) => !sent.has(op));
@@ -354,7 +369,7 @@ export class GitHubSync {
     if (!this.configured) return;
     const verified = new Map();
     while (this.queue.length) {
-      if (await this.pushPutBatch(verified)) {
+      if (await this.pushBatch(verified)) {
         if (onProgress) onProgress(this.queue.length);
         continue;
       }
