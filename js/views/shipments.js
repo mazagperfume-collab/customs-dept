@@ -13,10 +13,11 @@ import {
   exportXLSX, searchMatch, debounce, bindBulk, openDocsManager, docsBadges, openDoc
 } from '../ui.js';
 import { openInboundForm } from './inbounds.js';
-import { nafezaRawFields } from '../nafeza.js';
+import { acidRegistryFields, nafezaRawFields } from '../nafeza.js';
 import { openNafezaImport } from './nafeza-import.js';
 
-const state = { q: '', status: '', type: '' };
+const PAGE_SIZE = 60;
+const state = { q: '', status: '', type: '', page: 0 };
 
 const STATUS_KIND = {
   'قيد الشحن': 'muted',
@@ -80,7 +81,7 @@ function filtered(data) {
     if (state.status && s.status !== state.status) return false;
     if (state.type && s.type !== state.type) return false;
     if (state.q) {
-      const hay = [s.code, s.party, s.acid, s.bl, s.port, s.broker, s.goods, s.declaration, s.customsOffice, s.invoiceNo, s.nafeza?.raw?.status].join(' ');
+      const hay = [s.code, s.party, s.acid, s.bl, s.port, s.broker, s.goods, s.declaration, s.customsOffice, s.invoiceNo, s.nafeza?.raw?.status, s.preAcid, s.importerName].join(' ');
       if (!searchMatch(hay, state.q)) return false;
     }
     return true;
@@ -118,7 +119,10 @@ export default {
       return;
     }
     const data = ctx.data;
-    const rows = filtered(data);
+    const matches = filtered(data);
+    const pages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+    state.page = Math.min(state.page, pages - 1);
+    const rows = matches.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
 
     root.innerHTML = `
       <div class="card">
@@ -137,9 +141,14 @@ export default {
         </div>
         <div class="card-head" style="border-top:1px solid var(--line-soft)">
           <h2>سجل الشحنات</h2>
-          <span class="hint">${rows.length} شحنة</span>
+          <span class="hint">${matches.length} شحنة</span>
         </div>
         <div class="card-body tight" id="sh-table"></div>
+        ${pages > 1 ? `<div class="card-body row" data-shipment-pager>
+          <button type="button" class="btn btn-soft btn-sm" data-shipment-page="-1" ${state.page === 0 ? 'disabled' : ''}>السابق</button>
+          <span class="small">صفحة ${state.page + 1} من ${pages} · التحديد للصفحة الحالية</span>
+          <button type="button" class="btn btn-soft btn-sm" data-shipment-page="1" ${state.page + 1 >= pages ? 'disabled' : ''}>التالي</button>
+        </div>` : ''}
       </div>`;
 
     const table = root.querySelector('#sh-table');
@@ -201,10 +210,15 @@ export default {
       }
     });
 
+    root.querySelectorAll('[data-shipment-page]').forEach((btn) => btn.addEventListener('click', () => {
+      state.page += Number(btn.dataset.shipmentPage);
+      this.render(root, ctx);
+      root.querySelector('.card')?.scrollIntoView({block: 'start'});
+    }));
     const q = root.querySelector('#sh-q');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); this.render(root, ctx); }, 220));
-    root.querySelector('#sh-status').addEventListener('change', (e) => { state.status = e.target.value; this.render(root, ctx); });
-    root.querySelector('#sh-type').addEventListener('change', (e) => { state.type = e.target.value; this.render(root, ctx); });
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); state.page = 0; this.render(root, ctx); }, 220));
+    root.querySelector('#sh-status').addEventListener('change', (e) => { state.status = e.target.value; state.page = 0; this.render(root, ctx); });
+    root.querySelector('#sh-type').addEventListener('change', (e) => { state.type = e.target.value; state.page = 0; this.render(root, ctx); });
   }
 };
 
@@ -231,6 +245,7 @@ function renderShipmentDetail(root, ctx, id) {
     return;
   }
   const original = nafezaRawFields(shipment);
+  const registry = acidRegistryFields(shipment);
   const chain = fileChain(data, id);
   const docs = docProgress(shipment);
   const freeDays = daysUntil(shipment.free);
@@ -295,6 +310,12 @@ function renderShipmentDetail(root, ctx, id) {
             <div><dt>نوع العملية</dt><dd>${dash(shipment.type)}</dd></div>
             <div><dt>المورد / العميل</dt><dd>${dash(shipment.party)}</dd></div>
             <div><dt>رقم ACID</dt><dd>${dash(shipment.acid)}</dd></div>
+            ${registry.length ? `<div><dt>Pre-ACID</dt><dd>${dash(shipment.preAcid)}</dd></div>
+              <div><dt>نوع الشحن</dt><dd>${dash(shipment.shipmentType)}</dd></div>
+              <div><dt>المستورد</dt><dd>${dash(shipment.importerName)}</dd></div>
+              <div><dt>رقم مقدم البيان</dt><dd>${dash(shipment.declarantNo)}</dd></div>
+              <div><dt>تاريخ إنشاء طلب ACID</dt><dd>${dash(shipment.nafezaCreatedDate)}</dd></div>
+              <div><dt>أنشأه</dt><dd>${dash(shipment.nafezaCreatedBy)}</dd></div>` : ''}
             <div><dt>رقم البوليصة</dt><dd>${dash(shipment.bl)}</dd></div>
             <div><dt>شرط التسليم</dt><dd>${dash(shipment.inco)}</dd></div>
             <div><dt>الميناء / المنفذ</dt><dd>${dash(shipment.port)}</dd></div>
@@ -337,6 +358,10 @@ function renderShipmentDetail(root, ctx, id) {
       </div>
     </div>
 
+    ${registry.length ? `<div class="card">
+      <div class="card-body"><details><summary class="strong">بيانات سجل ACID الأصلية</summary>
+        <dl class="dl nafeza-raw">${registry.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${dash(value)}</dd></div>`).join('')}</dl>
+      </details></div></div>` : ''}
     ${original.length ? `<div class="card">
       <div class="card-body"><details><summary class="strong">بيانات ملف نافذة الأصلية</summary>
         <dl class="dl nafeza-raw">${original.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${dash(value)}</dd></div>`).join('')}</dl>

@@ -16,6 +16,9 @@ const INDEX_KEY = 'customs_sync_index_v1';
 const META_KEY = 'customs_sync_meta_v1';
 
 const API = 'https://api.github.com';
+const BATCH_MIN = 10;
+const BATCH_MAX = 250;
+const BATCH_BYTES = 1536 * 1024;
 const WRITE_GAP_MS = 1150; // ~52 كتابة في الدقيقة، أقل من حد GitHub
 
 /* ------------------------------- التهيئة -------------------------------- */
@@ -155,10 +158,21 @@ export class GitHubSync {
     return this.queue.some((op) => op.path === path);
   }
 
+  enqueueManyPuts(coll, records) {
+    if (this.applying || !records.length) return;
+    const next = new Map();
+    for (const row of records) {
+      if (!row?.id) continue;
+      const path = pathOf(coll, row.id);
+      next.set(path, { op: 'put', path, coll, id: row.id, updatedAt: row.updatedAt || new Date().toISOString() });
+    }
+    this.queue = this.queue.filter((op) => !next.has(op.path)).concat([...next.values()]);
+    this.saveQueue();
+  }
+
   /* -------------------------------- الشبكة -------------------------------- */
 
-  async api(pathname, options = {}) {
-    const cfg = this.cfg;
+  async api(pathname, options = {}, cfg = this.cfg) {
     if (!cfg) throw new Error('لم يتم ربط المزامنة بعد');
     const res = await fetch(`${API}${pathname}`, {
       cache: 'no-store',
@@ -194,6 +208,7 @@ export class GitHubSync {
     if (res.status === 404 || res.status === 409) return { files: {}, empty: true };
     if (!res.ok) throw new Error(`تعذر قراءة قائمة الملفات (${res.status}).`);
     const body = await res.json();
+    if (body.truncated) throw new Error('GitHub لم يرجع قائمة كاملة بملفات المزامنة.');
     const files = {};
     (body.tree || []).forEach((node) => {
       if (node.type === 'blob' && parsePath(node.path)) files[node.path] = node.sha;
@@ -242,9 +257,107 @@ export class GitHubSync {
 
   /* --------------------------------- الرفع -------------------------------- */
 
+  // Git tree يدعم محتوى الملف مباشرة: GitHub ينشئ blobs في طلب واحد دون أي تغيير في تنسيق الملفات.
+  async pushPutBatch(verified) {
+    const cfg = this.cfg;
+    const puts = this.queue.filter((op) => op.op === 'put').slice(0, BATCH_MAX);
+    if (!cfg || puts.length < BATCH_MIN || !globalThis.crypto?.subtle) return false;
+    const textEncoder = new TextEncoder();
+    const candidates = [];
+    let bytes = 0;
+    for (const op of puts) {
+      const record = this.findLocal(op.coll, op.id);
+      if (!record) continue;
+      const content = JSON.stringify(record, null, 1);
+      const size = textEncoder.encode(content).length;
+      if (bytes + size > BATCH_BYTES) break;
+      bytes += size;
+      candidates.push({ op, record, content, size });
+    }
+    if (candidates.length < BATCH_MIN) return false;
+    const repo = `/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`;
+    const branch = cfg.branch.split('/').map(encodeURIComponent).join('/');
+    const unchanged = () => {
+      const current = this.cfg;
+      return current?.owner === cfg.owner && current?.repo === cfg.repo && current?.branch === cfg.branch && current?.token === cfg.token;
+    };
+    const check = () => { if (!unchanged()) throw new Error('إعدادات المزامنة اتغيرت؛ أعد المحاولة.'); };
+    const api = (path, opts) => { check(); return this.api(`${repo}${path}`, opts, cfg); };
+    if (!verified.has(repo) || verified.get(repo) !== cfg.token) {
+      await this.verify(cfg);
+      verified.set(repo, cfg.token);
+    }
+    const json = async (path, opts) => {
+      const res = await api(path, opts);
+      if (!res.ok) throw new Error(`تعذر رفع دفعة المزامنة (${res.status}).`);
+      return res.json();
+    };
+    const body = (method, data) => ({ method, body: JSON.stringify(data) });
+    const ref = await api(`/git/ref/heads/${branch}`);
+    if (ref.status === 404 || ref.status === 409) return false; // ينشئ الرفع الفردي أول commit في المستودع الفارغ
+    if (!ref.ok) throw new Error(`تعذر قراءة فرع المزامنة (${ref.status}).`);
+    const head = (await ref.json()).object?.sha;
+    if (!head) throw new Error('فرع المزامنة ليس له مرجع صالح.');
+    const base = (await json(`/git/commits/${head}`)).tree?.sha;
+    if (!base) throw new Error('تعذر قراءة محتويات فرع المزامنة.');
+    const remoteTree = await json(`/git/trees/${base}?recursive=1`);
+    if (remoteTree.truncated || !Array.isArray(remoteTree.tree)) throw new Error('GitHub لم يرجع قائمة كاملة؛ لن نكتب فوق بيانات غير مؤكدة.');
+    const files = new Map(remoteTree.tree.filter((node) => node.type === 'blob').map((node) => [node.path, node.sha]));
+    const completed = [], writes = [];
+    for (const item of candidates) {
+      const path = item.op.path;
+      const remoteSha = files.get(path);
+      if (remoteSha && remoteSha !== this.index[path]) {
+        // نفس سياسة التعارض: النسخة الأحدث تفوز. لا نتجاوز كتابة حصلت على جهاز تاني.
+        const raw = await json(`/git/blobs/${remoteSha}`);
+        const remote = safeParse(b64decode(raw.content || ''));
+        if (!remote) throw new Error('تعذر قراءة سجل متعارض؛ لم يُرفع هذا الجزء.');
+        if (String(remote.updatedAt || '') >= String(item.record.updatedAt || '')) {
+          completed.push({ ...item, sha: remoteSha, remote });
+          continue;
+        }
+      }
+      const hash = await crypto.subtle.digest('SHA-1', textEncoder.encode(`blob ${item.size}\0${item.content}`));
+      const sha = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+      if (sha !== remoteSha) writes.push({ path, mode: '100644', type: 'blob', content: item.content });
+      completed.push({ ...item, sha });
+    }
+    if (writes.length) {
+      const tree = await json('/git/trees', body('POST', { base_tree: base, tree: writes }));
+      if (!tree.sha) throw new Error('تعذر تجهيز دفعة المزامنة.');
+      const commit = await json('/git/commits', body('POST', { message: `مزامنة ${writes.length} سجل`, tree: tree.sha, parents: [head] }));
+      if (!commit.sha) throw new Error('تعذر إنشاء تحديث المزامنة.');
+      const updated = await api(`/git/refs/heads/${branch}`, body('PATCH', { sha: commit.sha, force: false }));
+      if (!updated.ok) throw new Error('فرع المزامنة اتغير أو GitHub رفض تحديثه. التغييرات محفوظة في الطابور للمحاولة التالية.');
+    }
+    check();
+    // قد يصل تعديل محلي جديد أثناء انتظار GitHub؛ نحذف من الطابور العمليات التي رفعناها فقط.
+    const sent = new Set();
+    const pending = new Set(this.queue);
+    let applied = 0;
+    for (const item of completed) {
+      if (item.remote && pending.has(item.op) && this.applyRemote(item.op.coll, item.op.id, item.remote)) applied++;
+      this.index[item.op.path] = item.sha;
+      sent.add(item.op);
+    }
+    this.queue = this.queue.filter((op) => !sent.has(op));
+    this.saveIndex();
+    this.saveQueue();
+    if (applied) {
+      await this.afterApply();
+      if (this.onApplied) this.onApplied(applied);
+    }
+    return true;
+  }
+
   async pushQueue(onProgress = null) {
     if (!this.configured) return;
+    const verified = new Map();
     while (this.queue.length) {
+      if (await this.pushPutBatch(verified)) {
+        if (onProgress) onProgress(this.queue.length);
+        continue;
+      }
       const op = this.queue[0];
       const record = op.op === 'put' ? this.findLocal(op.coll, op.id) : null;
       if (op.op === 'put' && !record) {

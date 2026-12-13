@@ -220,7 +220,7 @@ export class Store {
       changed.push(next);
       return next;
     });
-    const added = additions.map((row) => this.normalize('shipments', { ...row, id: uid('shi'), createdAt: at, updatedAt: at }));
+    const added = additions.map((row) => this.normalize('shipments', { ...row, id: row.id || uid('shi'), createdAt: at, updatedAt: at }));
     state.shipments = [...added, ...existing];
     try { await this.persist(); }
     catch (err) { state.shipments = previous; state.updatedAt = previousTime; throw err; }

@@ -60,7 +60,7 @@ function instrumentStore(target, engine) {
   const wrapNafeza = target.applyNafezaShipments.bind(target);
   target.applyNafezaShipments = async (additions, updates) => {
     const changed = await wrapNafeza(additions, updates);
-    changed.forEach((row) => engine.enqueuePut('shipments', row));
+    engine.enqueueManyPuts('shipments', changed);
     return changed;
   };
   const wrapUpdate = target.update.bind(target);

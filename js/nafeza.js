@@ -8,6 +8,11 @@ export const NAFEZA_HEADERS = Object.freeze([
   'تاريخ الفاتورة', 'تاريخ مغادرة الشاحنة', 'بيانات الموردين', 'تاريخ الموافقة', 'رقم الفاتورة', 'المبلغ المطلوب سداده', 'تاريخ السداد'
 ]);
 
+export const ACID_HEADERS = Object.freeze(['ACID NO', 'Pre-ACID', 'Shipment Type', 'Importer Name', 'Importer TAX No',
+  'Foreign Exporter Name', 'Reg. No.', 'VAT No', 'Declarant No', 'Created At', 'Created By', 'Waiver (Assignee)']);
+const ACID_KEYS = ['acidNo','preAcid','shipmentType','importerName','importerTaxNo','foreignExporter','registrationNo',
+  'vatNo','declarantNo','createdAt','createdBy','waiver'];
+
 const KEYS = ['serial','preliminary','hasAcid','acidType','number46','number46Date','status','documentOwner',
   'submitter','shipmentValue','purpose','customsRegime','relatedType','bl','shippingPort','shippingDate',
   'customsOffice','arrivalPort','arrivalDate','invoiceDate','truckDeparture','supplierDetails','approvalDate',
@@ -66,14 +71,23 @@ export function readNafeza(buffer) {
   if (range.e.r > 10000 || range.e.c > 25) throw new Error('عدد الصفوف أو الأعمدة أكبر من المتوقع.');
   const matrix = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: true, raw: false });
   const headers = matrix.shift() || [];
-  if (headers.length !== NAFEZA_HEADERS.length || NAFEZA_HEADERS.some((header, i) => arabic(headers[i]) !== arabic(header))) {
-    throw new Error('عناوين الملف لا تطابق ملف نافذة المطلوب (٢٦ عمود). استخدم الملف الأصلي بدون تغيير الأعمدة.');
-  }
+  const matches = (shape) => headers.length === shape.length && shape.every((header, i) => arabic(headers[i]) === arabic(header));
+  const kind = matches(ACID_HEADERS) ? 'registry' : matches(NAFEZA_HEADERS) ? 'declaration' : '';
+  if (!kind) throw new Error('عناوين الملف لا تطابق ملف نافذة المطلوب: سجل ACID (١٢ عمود) أو ملف البيانات الجمركية (٢٦ عمود).');
   const rows = [];
   for (const [index, values] of matrix.entries()) {
     if (values.every((v) => !clean(v))) continue;
-    const row = Object.fromEntries(KEYS.map((key, i) => [key, clean(values[i])]));
     const rowNo = index + 2;
+    if (kind === 'registry') {
+      const row = Object.fromEntries(ACID_KEYS.map((key, i) => [key, clean(values[i])]));
+      const acid = acidId(row.acidNo);
+      const noAcid = !row.acidNo;
+      const error = noAcid ? 'الطلب لسه من غير ACID. رقم Pre-ACID مش رقم شحنة.' :
+        sheet[`A${rowNo}`]?.t === 'n' || !acid ? 'رقم ACID مش محفوظ كنص صحيح من ١٩ رقم.' : '';
+      rows.push({ row, rowNo, kind, code: acid, acid, declaration: '', error, noAcid });
+      continue;
+    }
+    const row = Object.fromEntries(KEYS.map((key, i) => [key, clean(values[i])]));
     const prelimCell = sheet[`B${rowNo}`];
     const cell46 = sheet[`E${rowNo}`];
     let error = '';
@@ -92,18 +106,34 @@ export function readNafeza(buffer) {
     const declaration = !explicitAcid && !/^\[?\s*ACID\b/i.test(row.number46) ? row.number46 : '';
     const code = row.preliminary || acid || declaration;
     if (!error && (!code || (!acid && !declaration))) error = 'رقم ACID ورقم البيان غير متاحين للمطابقة.';
-    rows.push({ row, rowNo, code, acid, declaration, error });
+    rows.push({ row, rowNo, kind, code, acid, declaration, error });
   }
   if (!rows.length) throw new Error('الملف لا يحتوي على شحنات.');
-  return rows;
+  return { kind, rows };
 }
 
 function desiredFields(entry, existing, status, override) {
   const { row } = entry;
+  if (entry.kind === 'registry') {
+    const importedDate = date(row.createdAt);
+    return {
+      code: existing?.code || entry.acid,
+      acid: entry.acid,
+      preAcid: row.preAcid || existing?.preAcid || '',
+      shipmentType: row.shipmentType || existing?.shipmentType || '',
+      importerName: row.importerName || existing?.importerName || '',
+      party: row.foreignExporter || existing?.party || '',
+      declarantNo: row.declarantNo || existing?.declarantNo || '',
+      nafezaCreatedDate: importedDate || existing?.nafezaCreatedDate || '',
+      nafezaCreatedBy: row.createdBy || existing?.nafezaCreatedBy || '',
+      ...(!existing ? { id: `shi_aci_${entry.acid}`, type: '', status: '', currency: '', inco: '', invoiceValue: null } : {}),
+      nafeza: { ...existing?.nafeza, registry: { ...row } }
+    };
+  }
   // لا تُمسح قيمة أدخلها المستخدم لمجرد أن خلية نافذة فارغة.
   const keep = (value, previous) => value || previous || '';
   const raw = { ...row };
-  const party = row.supplierDetails;
+  const party = existing?.nafeza?.registry?.foreignExporter || row.supplierDetails;
   const system = arabic(row.customsRegime);
   const type = new Map([[arabic('إستيراد برسم وارد'), 'استيراد نهائي'], ...SHIPMENT_TYPES.map((type) => [arabic(type), type])]).get(system);
   return {
@@ -126,50 +156,45 @@ function desiredFields(entry, existing, status, override) {
     amountDue: amount(row.amountDue) ?? existing?.amountDue ?? null,
     nafezaNotes: [row.purpose && `الغرض: ${row.purpose}`, row.customsRegime && `النظام الجمركي: ${row.customsRegime}`].filter(Boolean).join('\n'),
     status: status || existing?.status || '',
-    ...(!existing ? { currency: '', inco: '', invoiceValue: null } : {}),
-    nafeza: { raw, statusOverride: override }
+    ...(!existing ? { ...(entry.acid ? { id: `shi_aci_${entry.acid}` } : {}), currency: '', inco: '', invoiceValue: null } : {}),
+    nafeza: { ...existing?.nafeza, raw, statusOverride: override }
   };
 }
 
 function sameSource(a, b) {
   if (!a || !b || JSON.stringify(a.statusOverride) !== JSON.stringify(b.statusOverride)) return false;
   // تسلسل صف التصدير ممكن يتبدل في ملف متداخل بدون تغيير بيانات الشحنة.
-  return KEYS.every((key) => key === 'serial' || a.raw?.[key] === b.raw?.[key]);
+  return JSON.stringify(a.registry) === JSON.stringify(b.registry) &&
+    KEYS.every((key) => key === 'serial' || a.raw?.[key] === b.raw?.[key]);
 }
 
 export function planNafeza(rows, shipments, statusFor) {
-  const byAcid = new Map(), byDeclaration = new Map(), byCode = new Map();
-  const seenAcid = new Set(), seenDeclaration = new Set(), seenTargets = new Set(), seenCodes = new Set();
+  const byAcid = new Map(), byDeclaration = new Map(), byId = new Map(shipments.map((record) => [record.id, record]));
+  const seenAcid = new Set(), seenDeclaration = new Set(), seenTargets = new Set();
   const add = (map, key, record) => { if (key) map.set(key, [...(map.get(key) || []), record]); };
   for (const item of shipments) {
-    // بعض السجلات الأقدم استخدمت الرقم المبدئي كرقم الشحنة فقط.
-    add(byAcid, acidId(item.acid) || acidMarker(item.acid) || acidMarker(item.declaration), item);
-    add(byDeclaration, acidMarker(item.declaration) ? '' : declarationKey(item.declaration), item);
-    add(byCode, codeKey(item.code), item);
+    const storedAcid = acidId(item.acid) || acidMarker(item.acid) || acidMarker(item.declaration);
+    add(byAcid, storedAcid, item);
+    // المستند بلا ACID يمكنه فقط مطابقة مستند آخر بلا ACID على رقم البيان الصريح.
+    if (!storedAcid && !acidMarker(item.declaration)) add(byDeclaration, declarationKey(item.declaration), item);
   }
   const counts = { add: 0, update: 0, skip: 0 };
   const plan = rows.map((entry) => {
     const skip = (note, conflict = true, existing = null) => ({ entry, existing, kind:'skip', note, conflict });
     const acid = entry.acid;
     const declaration = declarationKey(entry.declaration);
-    const code = codeKey(entry.code);
     if (entry.error) return skip(entry.error);
-    if ((acid && seenAcid.has(acid)) || (declaration && seenDeclaration.has(declaration)) || seenCodes.has(code)) {
+    if (acid ? seenAcid.has(acid) : seenDeclaration.has(declaration)) {
       return skip('رقم مكرر داخل نفس الملف؛ تم اعتماد أول صف قابل للاستيراد.');
     }
-    const candidates = new Set([...(byAcid.get(acid) || []), ...(byDeclaration.get(declaration) || []), ...(byCode.get(code) || [])]);
-    if (candidates.size > 1) return skip('الأرقام بتطابق أكثر من شحنة موجودة. راجع السجلات قبل إعادة الاستيراد.');
-    const existing = [...candidates][0] || null;
-    const oldAcid = acidId(existing?.acid) || acidMarker(existing?.acid) || acidMarker(existing?.declaration);
-    const oldDeclaration = declarationKey(existing?.declaration);
-    if ((acid && oldAcid && oldAcid !== acid) || (declaration && oldDeclaration && oldDeclaration !== declaration && !acidMarker(existing?.declaration))) {
-      return skip('فيه تعارض مع ACID أو البيان المسجل. ما اتغيرتش الشحنة.', true, existing);
-    }
+    const candidates = (acid ? byAcid.get(acid) : byDeclaration.get(declaration)) || [];
+    if (candidates.length > 1) return skip('الرقم بيطابق أكثر من شحنة موجودة. راجع السجلات قبل إعادة الاستيراد.');
+    const existing = candidates[0] || null;
+    if (acid && !existing && byId.has(`shi_aci_${acid}`)) return skip('معرّف السجل مستخدم لشحنة برقم ACID مختلف؛ راجع السجل قبل الاستيراد.');
     if (existing && seenTargets.has(existing.id)) return skip('الشحنة دي اتطابقت مع صف تاني في نفس الملف.', true, existing);
     if (existing) seenTargets.add(existing.id);
     if (acid) seenAcid.add(acid);
-    if (declaration) seenDeclaration.add(declaration);
-    if (code) seenCodes.add(code);
+    if (!acid && declaration) seenDeclaration.add(declaration);
     const { status, override } = statusFor(entry, existing);
     const fields = desiredFields(entry, existing, status, override);
     if (!existing) return { entry, fields, kind: 'add', note:'شحنة جديدة' };
@@ -185,4 +210,9 @@ export function nafezaRawFields(record) {
   const raw = record.nafeza?.raw;
   if (!raw) return [];
   return KEYS.map((key, i) => [NAFEZA_HEADERS[i], clean(raw[key])]);
+}
+
+export function acidRegistryFields(record) {
+  const raw = record.nafeza?.registry;
+  return raw ? ACID_KEYS.map((key, i) => [ACID_HEADERS[i], clean(raw[key])]) : [];
 }

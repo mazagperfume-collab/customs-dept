@@ -586,3 +586,5 @@ table.data td .small { line-height: 1.4; }
 .nafeza-preview-table select { width: 100%; margin: 3px 0; }
 .nafeza-notes { white-space: pre-line; }
 .nafeza-raw dd { overflow-wrap: anywhere; }
+
+.nafeza-skip-note { margin-bottom: 12px; }
