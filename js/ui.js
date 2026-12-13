@@ -657,6 +657,7 @@ export function printHTML(html, title = '') {
   const prevTitle = document.title;
   if (title) document.title = title;
   const cleanup = () => {
+    if (!holder.isConnected) return;
     document.body.classList.remove('is-printing');
     holder.remove();
     document.title = prevTitle;
