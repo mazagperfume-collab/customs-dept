@@ -57,6 +57,13 @@ function instrumentStore(target, engine) {
     (created || []).forEach((row) => engine.enqueuePut(coll, row));
     return created;
   };
+  const wrapShipmentLink = target.createShipmentAndLink.bind(target);
+  target.createShipmentAndLink = async (id, values) => {
+    const { shipment, inbound } = await wrapShipmentLink(id, values);
+    engine.enqueuePut('shipments', shipment);
+    engine.enqueuePut('inbounds', inbound);
+    return { shipment, inbound };
+  };
   const wrapNafeza = target.applyNafezaShipments.bind(target);
   target.applyNafezaShipments = async (additions, updates) => {
     const changed = await wrapNafeza(additions, updates);

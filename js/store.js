@@ -207,6 +207,20 @@ export class Store {
   }
 
   /** يطبّق الاستيراد كوحدة واحدة حتى لا يتبقى نصف ملف لو امتلأ التخزين. */
+  async createShipmentAndLink(certId, values) {
+    const state = this.state, previous = { shipments: state.shipments, inbounds: state.inbounds, updatedAt: state.updatedAt };
+    const cert = this.find('inbounds', certId);
+    if (!cert || this.find('shipments', values.id)) throw new Error('تعذر الربط؛ أحد السجلات اتغير.');
+    const now = new Date().toISOString();
+    const shipment = this.normalize('shipments', { ...values, createdAt: now, updatedAt: now });
+    const inbound = { ...cert, shipmentId: shipment.id, acid: shipment.acid, updatedAt: now };
+    state.shipments = [shipment, ...previous.shipments];
+    state.inbounds = previous.inbounds.map((row) => row.id === certId ? inbound : row);
+    try { await this.persist(); }
+    catch (err) { Object.assign(state, previous); throw err; }
+    return { shipment, inbound };
+  }
+
   async applyNafezaShipments(additions, updates) {
     const state = this.state;
     const previous = state.shipments;

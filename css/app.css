@@ -588,3 +588,15 @@ table.data td .small { line-height: 1.4; }
 .nafeza-raw dd { overflow-wrap: anywhere; }
 
 .nafeza-skip-note { margin-bottom: 12px; }
+
+/* ---------- ربط الشحنات بشهادات الوارد ---------- */
+.shipment-link-help, .shipment-link-search, .shipment-link-selection { margin-top: 10px; }
+.shipment-link-list { margin-top: 6px; }
+.shipment-link-option { display: flex; align-items: flex-start; gap: 9px; padding: 8px 3px; border-bottom: 1px solid var(--line-soft); cursor: pointer; overflow-wrap: anywhere; }
+.shipment-link-option input { margin-top: 5px; flex-shrink: 0; }
+.shipment-link-match { color: var(--ok); }
+.shipment-link-error { color: var(--danger); }
+.shipment-link-selection:not(:empty) { padding: 9px; border: 1px solid var(--line); background: var(--primary-050); border-radius: var(--radius-sm); }
+.shipment-linked-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.shipment-linked-list li { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+[data-acid-create][hidden] { display: none; }

@@ -150,7 +150,7 @@ function control(field, value) {
   }
   const type = field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : field.type === 'tel' ? 'tel' : 'text';
   const step = field.type === 'number' ? `step="${field.step || 'any'}"` : '';
-  return `<input class="input" type="${type}" ${common} ${step} value="${esc(v)}" placeholder="${esc(field.placeholder || '')}" ${field.inputmode ? `inputmode="${field.inputmode}"` : ''}>`;
+  return `<input class="input" type="${type}" ${common} ${step} value="${esc(v)}" ${field.readonly ? 'readonly' : ''} placeholder="${esc(field.placeholder || '')}" ${field.inputmode ? `inputmode="${field.inputmode}"` : ''}>`;
 }
 
 export function fieldsHTML(fields, values = {}) {
@@ -185,7 +185,7 @@ export function readForm(fields) {
  * نافذة نموذج موحّدة.
  * onSubmit(values, helpers) — استخدم helpers.error(msg) لمنع الإغلاق.
  */
-export function formModal({ title, fields, values = {}, submitLabel = 'حفظ', onSubmit, wide = true, note = '' }) {
+export function formModal({ title, fields, values = {}, submitLabel = 'حفظ', onSubmit, onReady = null, wide = true, note = '' }) {
   const m = openModal({
     title,
     wide,
@@ -231,6 +231,7 @@ export function formModal({ title, fields, values = {}, submitLabel = 'حفظ', 
       submit();
     }
   });
+  if (onReady) onReady(m);
   return m;
 }
 

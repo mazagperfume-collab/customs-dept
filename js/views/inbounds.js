@@ -11,7 +11,8 @@ import {
   exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
   openDocsManager, docsBadges, openDoc
 } from '../ui.js';
-import { bindLabelButton, bulkLabels, qrLabelButton } from '../certificate-qr.js';
+import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
+import { acidNumber, chooseCertificateShipment, clearShipmentLink, findAcidShipments, shipmentLinkCard } from './shipment-links.js';
 
 const state = { q: '', year: '', guarantee: '' };
 
@@ -73,10 +74,35 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   };
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
-    fields: inboundFields(),
+    fields: [...inboundFields(), { name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }],
     values: initial,
     submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشهادة',
+    onReady: (modal) => {
+      const input = modal.root.querySelector('#f_acid');
+      if (!input || values.id) return;
+      const note = document.createElement('p'); note.className = 'small muted'; note.setAttribute('role','status'); input.after(note);
+      const update = () => {
+        const matches = findAcidShipments(ctx.store.state, input.value);
+        note.textContent = !input.value.trim() ? '' : matches.length === 1 ? `هتترتبط بالشحنة ${matches[0].code || ''} عند الحفظ.` : matches.length ? 'أكتر من شحنة بنفس الرقم.' : acidNumber(input.value) ? 'مفيش شحنة بالرقم ده. احفظ الشهادة من غير الرقم، وبعدها تقدر تنشئ الشحنة من قسم الشحنة المرتبطة.' : 'رقم ACID لازم يكون ١٩ رقم.';
+      };
+      input.addEventListener('input',update); update();
+    },
     onSubmit: async (vals, helpers) => {
+      const current = values.id ? ctx.store.find('inbounds', values.id) : null;
+      if (!values.id && values.shipmentId && !ctx.store.find('shipments', values.shipmentId)) {
+        helpers.error('الشحنة لم تعد موجودة. افتح الشحنة من جديد قبل إنشاء الشهادة.');
+        return true;
+      }
+      let forAcid = null;
+      if (!values.id && vals.acid) {
+        const candidates = findAcidShipments(ctx.store.state, vals.acid);
+        if (candidates.length !== 1) { helpers.error('اختر رقم ACID مطابق لشحنة واحدة، أو احفظ الشهادة من غير الرقم وأنشئ الشحنة من قسم الشحنة المرتبطة.'); return true; }
+        forAcid = candidates[0];
+      }
+      if (!values.id && values.shipmentId && forAcid?.id !== values.shipmentId) {
+        helpers.error('رقم ACID في الشهادة لازم يطابق الشحنة اللي بتنشئ الشهادة منها.');
+        return true;
+      }
       const duplicate = (data.inbounds || []).find((i) =>
         i.id !== values.id && String(i.certNo).trim() === String(vals.certNo).trim()
       );
@@ -87,9 +113,9 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const payload = {
         ...vals,
         durationMonths: TEMP_MONTHS,
-        shipmentId: values.shipmentId || '',
+        shipmentId: current?.shipmentId || forAcid?.id || values.shipmentId || '',
         bl: values.bl || '',
-        acid: values.acid || ''
+        acid: current ? current.acid || '' : acidNumber(vals.acid) || values.acid || ''
       };
       if (values.id) {
         await ctx.store.update('inbounds', values.id, payload);
@@ -334,11 +360,10 @@ export function renderInboundDetail(root, ctx, id) {
     return;
   }
   const s = inboundStats(data, id);
-  const shipment = (data.shipments || []).find((sh) => sh.id === inb.shipmentId);
   const allocs = [];
   (data.outbounds || []).forEach((out) => {
     (out.allocations || []).forEach((a) => {
-      if (a.inboundId === id) allocs.push({ ...a, outCertNo: out.certNo, outDate: out.exportDate });
+      if (a.inboundId === id) allocs.push({ ...a, outId: out.id, outCertNo: out.certNo, outDate: out.exportDate });
     });
   });
   const split = refundBreakdown(allocs, data.inbounds);
@@ -394,12 +419,12 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>قيمة الضمان</dt><dd>${fmtEGP(inb.taxValue)}</dd></div>
             <div><dt>المسترد من الضمان</dt><dd>${fmtEGP(s.exportedGuaranteeValue)}</dd></div>
             <div><dt>نهاية مهلة التسوية</dt><dd>${esc(fmtDate(s.settlementDue))}</dd></div>
-            <div><dt>الشحنة المرتبطة</dt><dd>${shipment ? `<a href="#/shipments/${esc(shipment.id)}">${esc(shipment.code)}</a>` : '<span class="muted">—</span>'}</dd></div>
           </dl>
         </div>
       </div>
     </div>
 
+    ${shipmentLinkCard(data, inb)}
     <div class="card">
       <div class="card-head">
         <h2>قيود التسوية من شهادات الصادر (FIFO)</h2>
@@ -408,7 +433,7 @@ export function renderInboundDetail(root, ctx, id) {
       <div class="card-body tight">
         ${dataTable({
           columns: [
-            { label: 'شهادة الصادر', render: (r) => esc(r.outCertNo || '—') },
+            { label: 'شهادة الصادر', render: (r) => `<a href="${esc(certificateHash('outbounds', r.outId))}">${esc(r.outCertNo || '—')}</a>` },
             { label: 'تاريخ التصدير', render: (r) => esc(fmtDate(r.outDate)) },
             { label: 'الصنف', render: (r) => esc(r.itemProdName || r.itemProdCode || '—') },
             { label: 'الخامة المستخدمة', render: (r) => esc(r.materialName || '—') },
@@ -443,6 +468,8 @@ export function renderInboundDetail(root, ctx, id) {
     if (!act) return;
     if (act.dataset.act === 'edit') openInboundForm(ctx, inb);
     if (act.dataset.act === 'docs') openInboundDocs(ctx, inb);
+    if (act.dataset.act === 'pick-shipment') chooseCertificateShipment(ctx, inb);
+    if (act.dataset.act === 'unlink-shipment') clearShipmentLink(ctx, inb);
     if (act.dataset.act === 'del') {
       if (await confirmAction({ title: 'حذف شهادة وارد', message: `سيتم حذف الشهادة ${inb.certNo} وإعادة حساب التسويات.`, confirmLabel: 'حذف', danger: true })) {
         await ctx.store.remove('inbounds', inb.id);

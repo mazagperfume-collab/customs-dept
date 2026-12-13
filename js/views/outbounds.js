@@ -10,7 +10,7 @@ import {
   exportXLSX, searchMatch, debounce, bindBulk, importModal, downloadTemplate,
   openDocsManager, docsBadges, openDoc
 } from '../ui.js';
-import { bindLabelButton, bulkLabels, qrLabelButton } from '../certificate-qr.js';
+import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { toISODate } from '../store.js';
 
 const state = { q: '', year: '' };
@@ -521,6 +521,8 @@ function renderOutboundDetail(root, ctx, id) {
     return;
   }
   const split = refundBreakdown(out.allocations, data.inbounds);
+  const ref = String(out.certNo || '').trim();
+  const subsidies = ref ? (data.subsidyCerts || []).filter((cert) => String(cert.certNo || '').trim() === ref) : [];
   const items = out.items || [];
   const allocs = (out.allocations || []).map((a) => {
     const inb = (data.inbounds || []).find((i) => i.id === a.inboundId);
@@ -582,6 +584,8 @@ function renderOutboundDetail(root, ctx, id) {
       </div>
     </div>
 
+    ${subsidies.length ? `<div class="card" data-subsidy-links><div class="card-head"><h2>شهادة الدعم المطابقة لرقم الصادر</h2></div>
+      <div class="card-body row">${subsidies.map((cert) => `<a href="${esc(certificateHash('subsidy', cert.id))}">شهادة جمركية <bdi>${esc(cert.certNo)}</bdi></a>`).join('')}</div></div>` : ''}
     <div class="card">
       <div class="card-head"><h2>مستندات الشهادة</h2><span class="hint">${(out.docs || []).length} مستند</span></div>
       <div class="card-body">

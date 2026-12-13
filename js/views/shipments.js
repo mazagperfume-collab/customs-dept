@@ -15,6 +15,8 @@ import {
 import { openInboundForm } from './inbounds.js';
 import { acidRegistryFields, nafezaRawFields } from '../nafeza.js';
 import { openNafezaImport } from './nafeza-import.js';
+import { acidNumber, attachShipmentCertificate, clearShipmentLink, findAcidShipments, inboundRoute, shipmentCertificates } from './shipment-links.js';
+import { certificateHash } from '../certificate-qr.js';
 
 const PAGE_SIZE = 60;
 const state = { q: '', status: '', type: '', page: 0 };
@@ -63,6 +65,10 @@ function openShipmentForm(ctx, values = {}) {
         return true;
       }
       if (values.id) {
+        if (acidNumber(values.acid) !== acidNumber(vals.acid) && shipmentCertificates(data, values.id).length) {
+          helpers.error('الشحنة مرتبطة بشهادات وارد. فك الربط الأول قبل تغيير رقم ACID.');
+          return true;
+        }
         if (values.nafeza && values.invoiceValue === null && vals.invoiceValue === 0 && !document.getElementById('f_invoiceValue')?.value) vals.invoiceValue = null;
         await ctx.store.update('shipments', values.id, vals);
         toast('تم حفظ التعديل', 'ok');
@@ -246,10 +252,11 @@ function renderShipmentDetail(root, ctx, id) {
   }
   const original = nafezaRawFields(shipment);
   const registry = acidRegistryFields(shipment);
-  const chain = fileChain(data, id);
+  const linkedInbounds = shipmentCertificates(data, id);
+  // احتفظ بحسابات السلسلة كما هي، واعرض السجلات المرتبطة صراحةً فقط.
+  const chain = fileChain({ ...data, inbounds: linkedInbounds }, id);
   const docs = docProgress(shipment);
   const freeDays = daysUntil(shipment.free);
-  const linkedInbounds = (data.inbounds || []).filter((i) => i.shipmentId === id);
 
   const chainRows = [];
   (chain ? chain.inbounds : []).forEach((s) => {
@@ -258,7 +265,7 @@ function renderShipmentDetail(root, ctx, id) {
       ref: s.inbound.certNo,
       detail: `${fmtQty(s.qty)} طن — ${s.inbound.materialName || ''}`,
       amount: `${fmtNum(s.remainingTax)} ج.م ضمان معلق`,
-      href: `#/inbounds/${s.inbound.id}`
+      href: inboundRoute(s.inbound.id)
     });
   });
   (chain ? chain.outbounds : []).forEach((o) => {
@@ -267,7 +274,7 @@ function renderShipmentDetail(root, ctx, id) {
       ref: o.certNo,
       detail: `${fmtQty(o.allocations.reduce((s, a) => s + parseNum(a.totalUsed), 0))} طن مخصومة`,
       amount: `${fmtNum(o.refund)} ج.م مستردة`,
-      href: '#/outbounds'
+      href: certificateHash('outbounds', o.id)
     });
   });
   (chain ? chain.certs : []).forEach((c) => {
@@ -276,7 +283,7 @@ function renderShipmentDetail(root, ctx, id) {
       ref: c.cert.certNo,
       detail: `${c.cert.clientName || ''} — ${c.cert.status || ''}`,
       amount: `${fmtNum(c.collected)} ج.م محصل`,
-      href: '#/subsidy'
+      href: certificateHash('subsidy', c.cert.id)
     });
   });
 
@@ -285,9 +292,6 @@ function renderShipmentDetail(root, ctx, id) {
       <a class="btn btn-ghost btn-sm" href="#/shipments">← رجوع للشحنات</a>
       <div class="row">
         <button class="btn btn-ghost btn-sm" data-act="edit">${icon('edit', 16)} تعديل</button>
-        ${linkedInbounds.length
-          ? `<a class="btn btn-soft btn-sm" href="#/inbounds/${esc(linkedInbounds[0].id)}">${icon('link', 16)} شهادة الوارد</a>`
-          : `<button class="btn btn-soft btn-sm" data-act="to-inbound">${icon('inbound', 16)} حوّلها إلى شهادة وارد</button>`}
         <button class="btn btn-ghost btn-sm" data-act="files">${icon('file', 16)} المرفقات${(shipment.files || []).length ? ` (${(shipment.files || []).length})` : ''}</button>
         <button class="btn btn-ghost btn-sm" data-act="print">${icon('print', 16)} طباعة</button>
         <button class="btn btn-danger btn-sm" data-act="del">${icon('trash', 16)} حذف</button>
@@ -366,6 +370,20 @@ function renderShipmentDetail(root, ctx, id) {
       <div class="card-body"><details><summary class="strong">بيانات ملف نافذة الأصلية</summary>
         <dl class="dl nafeza-raw">${original.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${dash(value)}</dd></div>`).join('')}</dl>
       </details></div></div>` : ''}
+    <div class="card" data-linked-inbounds>
+      <div class="card-head"><h2>شهادات الوارد المرتبطة (${linkedInbounds.length})</h2></div>
+      <div class="card-body">
+        <div class="row no-print">
+          <button class="btn btn-primary btn-sm" type="button" data-act="to-inbound">${icon('inbound',16)} إنشاء شهادة وارد من الشحنة</button>
+          <button class="btn btn-soft btn-sm" type="button" data-act="attach-inbound">${icon('link',16)} ربط شهادة وارد موجودة</button>
+        </div>
+        ${linkedInbounds.length ? `<ul class="shipment-linked-list">${linkedInbounds.map((cert) => `<li class="row between">
+          <div><a href="${esc(inboundRoute(cert.id))}">شهادة وارد <bdi>${esc(cert.certNo || '—')}</bdi></a>
+          <div class="small muted">${esc(cert.supplierName || '—')} · الفاتورة: <bdi>${esc(cert.invoiceNo || '—')}</bdi></div></div>
+          <button type="button" class="btn btn-ghost btn-sm no-print" data-act="unlink-inbound" data-cert="${esc(cert.id)}">فك الربط</button>
+        </li>`).join('')}</ul>` : '<p class="small muted shipment-link-help">لسه مفيش شهادات وارد مرتبطة بالشحنة دي.</p>'}
+      </div>
+    </div>
     <div class="card">
       <div class="card-head">
         <h2>سلسلة الملف</h2>
@@ -383,8 +401,8 @@ function renderShipmentDetail(root, ctx, id) {
           empty: ''
         }) : `<div class="empty"><div class="empty-icon">${icon('link', 30)}</div>
             <h3>لسه مفيش شهادة وارد مرتبطة</h3>
-            <p class="muted small">لما الشحنة تخلص تخليص، حوّلها لشهادة وارد بنفس رقم ACID أو البوليصة، وهي اللي التسوية والصادر بيخصموا منها.</p>
-            <button class="btn btn-primary btn-sm" data-act="to-inbound">${icon('inbound', 16)} حوّلها إلى شهادة وارد</button></div>`}
+            <p class="muted small">اربط شهادة وارد من القسم اللي فوق. التسويات المسجلة على الشهادة هتظهر هنا بعد الربط.</p>
+</div>`}
       </div>
     </div>
   `;
@@ -408,6 +426,11 @@ function renderShipmentDetail(root, ctx, id) {
     if (action === 'edit') openShipmentForm(ctx, shipment);
     if (action === 'files') openShipmentDocs(ctx, shipment);
     if (action === 'print') window.print();
+    if (action === 'attach-inbound') attachShipmentCertificate(ctx, shipment);
+    if (action === 'unlink-inbound') {
+      const cert = ctx.store.find('inbounds', act.dataset.cert);
+      if (cert?.shipmentId === shipment.id) clearShipmentLink(ctx, cert);
+    }
     if (action === 'del') {
       if (await confirmAction({ title: 'حذف شحنة', message: `سيتم حذف الشحنة ${shipment.code}.`, confirmLabel: 'حذف', danger: true })) {
         await ctx.store.remove('shipments', shipment.id);
@@ -416,22 +439,23 @@ function renderShipmentDetail(root, ctx, id) {
       }
     }
     if (action === 'to-inbound') {
+      if (findAcidShipments(ctx.store.state, shipment.acid).length !== 1) {
+        toast('أضف رقم ACID صحيح وفريد للشحنة قبل إنشاء شهادة وارد مرتبطة.', 'err');
+        return;
+      }
       openInboundForm(ctx, {
-        certNo: shipment.acid || shipment.bl || shipment.code,
+        certNo: linkedInbounds.length ? '' : shipment.acid || shipment.bl || shipment.code,
         year: new Date().getFullYear(),
         releaseDate: shipment.releaseDate || todayISO(),
-        supplierName: shipment.party,
+        supplierName: shipment.nafeza?.registry?.foreignExporter || shipment.party,
+        invoiceNo: shipment.invoiceNo || '',
+        invoiceDate: shipment.invoiceDate || '',
         materialName: shipment.goods,
         productType: shipment.goods,
         customsOffice: shipment.customsOffice || (shipment.port ? `جمرك ${shipment.port}` : ''),
         shipmentId: shipment.id,
         bl: shipment.bl,
         acid: shipment.acid
-      }, {
-        onSaved: async (created) => {
-          await ctx.store.update('shipments', shipment.id, { inboundId: created.id });
-          ctx.refresh();
-        }
       });
     }
   });
