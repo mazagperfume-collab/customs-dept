@@ -21,6 +21,20 @@ const BATCH_MAX = 250;
 const BATCH_BYTES = 1536 * 1024;
 const WRITE_GAP_MS = 1150; // ~52 كتابة في الدقيقة، أقل من حد GitHub
 
+function githubFailure(res, stage) {
+  const status = res.status;
+  const rateLimited = status === 429 || (status === 403 && (res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after')));
+  const reasons = {
+    401: 'GitHub لم يقبل التوكن. تأكد إنه كامل، ولسه صالح ومش ملغي.',
+    403: 'GitHub رفض الوصول. راجع سياسة الحساب وصلاحية Contents للمستودع (Read and write للمزامنة).',
+    404: 'GitHub لم يجد المورد أو التوكن لا يقدر يوصل له. راجع الحساب والمستودع والفرع واختيار المستودع في التوكن.',
+    409: 'حصل تعارض في GitHub؛ أعد المزامنة.',
+    422: 'GitHub رفض البيانات أو الفرع؛ راجع الإعدادات وحاول تاني.'
+  };
+  const reason = rateLimited ? 'GitHub وقّف الطلبات مؤقتًا بسبب عددها. استنى قبل المحاولة.' : reasons[status] || 'GitHub لم يقبل الطلب. أعد المحاولة لاحقًا.';
+  return new Error(`${stage} (HTTP ${status}): ${reason}`);
+}
+
 /* ------------------------------- التهيئة -------------------------------- */
 
 export function getSyncConfig() {
@@ -182,30 +196,33 @@ export class GitHubSync {
 
   async api(pathname, options = {}, cfg = this.cfg) {
     if (!cfg) throw new Error('لم يتم ربط المزامنة بعد');
-    const res = await fetch(`${API}${pathname}`, {
-      cache: 'no-store',
-      ...options,
-      headers: {
-        Authorization: `Bearer ${cfg.token}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(options.headers || {})
-      }
-    });
+    const method = options.method || 'GET';
+    const stage = options.stage || (method === 'GET' ? 'قراءة بيانات المزامنة' : 'كتابة بيانات المزامنة');
+    const { stage: unusedStage, ...requestOptions } = options;
+    let res;
+    try {
+      res = await fetch(`${API}${pathname}`, {
+        cache: 'no-store', ...requestOptions,
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(options.headers || {})
+        }
+      });
+    } catch (err) {
+      throw new Error(`${stage}: لم يصل رد HTTP من GitHub. اتأكد من الإنترنت؛ المتصفح أو الشبكة ممكن يمنعوا الطلب.`);
+    }
     return res;
   }
 
   async verify(cfg) {
-    const res = await fetch(`${API}/repos/${cfg.owner}/${cfg.repo}`, {
-      cache: 'no-store',
-      headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json' }
-    });
-    if (res.status === 401) throw new Error('التوكن غير صالح أو منتهي.');
-    if (res.status === 404) throw new Error('المستودع غير موجود أو التوكن لا يملك صلاحية الوصول إليه.');
-    if (!res.ok) throw new Error(`تعذر الوصول إلى GitHub (${res.status}).`);
+    const stage = 'التحقق من المستودع';
+    const res = await this.api(`/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`, { stage }, cfg);
+    if (!res.ok) throw githubFailure(res, stage);
     const repo = await res.json();
-    if (!repo.private) throw new Error('المستودع ليس خاصًا — البيانات لن تُرفع إلى مستودع عام.');
+    if (!repo.private) throw new Error('التحقق من المستودع (HTTP 200): المستودع ليس خاصًا، ومفيش بيانات اترفعت.');
     return repo;
   }
 
@@ -213,8 +230,8 @@ export class GitHubSync {
     const cfg = this.cfg;
     // كسر الكاش: GitHub يسمح بتخزين ردود الـ API لدقيقة، وقد يعطي قائمة قديمة
     const res = await this.api(`/repos/${cfg.owner}/${cfg.repo}/git/trees/${encodeURIComponent(cfg.branch)}?recursive=1&t=${Date.now()}`);
-    if (res.status === 404 || res.status === 409) return { files: {}, empty: true };
-    if (!res.ok) throw new Error(`تعذر قراءة قائمة الملفات (${res.status}).`);
+    if (res.status === 409) return { files: {}, empty: true };
+    if (!res.ok) throw githubFailure(res, 'قراءة قائمة الملفات');
     const body = await res.json();
     if (body.truncated) throw new Error('GitHub لم يرجع قائمة كاملة بملفات المزامنة.');
     const files = {};
@@ -227,7 +244,7 @@ export class GitHubSync {
   async readBlob(sha) {
     const cfg = this.cfg;
     const res = await this.api(`/repos/${cfg.owner}/${cfg.repo}/git/blobs/${sha}`);
-    if (!res.ok) throw new Error(`تعذر تنزيل ملف (${res.status}).`);
+    if (!res.ok) throw githubFailure(res, 'تنزيل ملف');
     const body = await res.json();
     return b64decode(body.content || '');
   }
@@ -250,7 +267,7 @@ export class GitHubSync {
       const body = await res.json();
       return { ok: true, sha: body.content && body.content.sha };
     }
-    return { ok: false, status: res.status };
+    return { ok: false, status: res.status, error: githubFailure(res, 'الكتابة في المستودع') };
   }
 
   async deleteFile(path, sha, message) {
@@ -260,7 +277,7 @@ export class GitHubSync {
       body: JSON.stringify({ message: message || `حذف ${path}`, sha, branch: cfg.branch })
     });
     if (res.ok) return { ok: true };
-    return { ok: false, status: res.status };
+    return { ok: false, status: res.status, error: githubFailure(res, 'الكتابة في المستودع') };
   }
 
   /* --------------------------------- الرفع -------------------------------- */
@@ -298,13 +315,13 @@ export class GitHubSync {
     }
     const json = async (path, opts) => {
       const res = await api(path, opts);
-      if (!res.ok) throw new Error(`تعذر رفع دفعة المزامنة (${res.status}).`);
+      if (!res.ok) throw githubFailure(res, 'رفع دفعة المزامنة');
       return res.json();
     };
     const body = (method, data) => ({ method, body: JSON.stringify(data) });
     const ref = await api(`/git/ref/heads/${branch}`);
     if (ref.status === 404 || ref.status === 409) return false; // ينشئ الرفع الفردي أول commit في المستودع الفارغ
-    if (!ref.ok) throw new Error(`تعذر قراءة فرع المزامنة (${ref.status}).`);
+    if (!ref.ok) throw githubFailure(ref, 'قراءة فرع المزامنة');
     const head = (await ref.json()).object?.sha;
     if (!head) throw new Error('فرع المزامنة ليس له مرجع صالح.');
     const base = (await json(`/git/commits/${head}`)).tree?.sha;
@@ -342,7 +359,10 @@ export class GitHubSync {
       const commit = await json('/git/commits', body('POST', { message: `مزامنة ${writes.length} سجل`, tree: tree.sha, parents: [head] }));
       if (!commit.sha) throw new Error('تعذر إنشاء تحديث المزامنة.');
       const updated = await api(`/git/refs/heads/${branch}`, body('PATCH', { sha: commit.sha, force: false }));
-      if (!updated.ok) throw new Error('فرع المزامنة اتغير أو GitHub رفض تحديثه. التغييرات محفوظة في الطابور للمحاولة التالية.');
+      if (!updated.ok) {
+        const failure = githubFailure(updated, 'تحديث فرع المزامنة');
+        throw new Error(`${failure.message} التغييرات محفوظة في الطابور.`);
+      }
     }
     check();
     // قد يصل تعديل محلي جديد أثناء انتظار GitHub؛ نحذف من الطابور العمليات التي رفعناها فقط.
@@ -437,10 +457,8 @@ export class GitHubSync {
           this.queue.shift();
           this.saveQueue();
         }
-      } else if (result.status === 401 || result.status === 403) {
-        throw new Error('رفض GitHub الكتابة — راجع صلاحية التوكن.');
       } else {
-        throw new Error(`تعذر رفع ${op.path} (${result.status}).`);
+        throw result.error;
       }
 
       const wait = WRITE_GAP_MS - (Date.now() - started);
@@ -456,16 +474,17 @@ export class GitHubSync {
     const removed = Object.keys(this.index).filter((path) => !files[path]);
     let applied = 0;
     const failed = [];
+    let failureReason = '';
 
     // تنزيل المتغيّر فقط، 6 في المرة
     const concurrency = 6;
     for (let i = 0; i < changed.length; i += concurrency) {
       const slice = changed.slice(i, i + concurrency);
       const texts = await Promise.all(slice.map(async (path) => {
-        try { return { path, text: await this.readBlob(files[path]) }; } catch (err) { return { path, text: null }; }
+        try { return { path, text: await this.readBlob(files[path]) }; } catch (err) { return { path, text: null, error: err.message }; }
       }));
-      texts.forEach(({ path, text }) => {
-        if (!text) { failed.push(path); return; }
+      texts.forEach(({ path, text, error }) => {
+        if (!text) { failed.push(path); if (!failureReason && error) failureReason = error; return; }
         const target = parsePath(path);
         const rec = safeParse(text);
         if (!target || !rec) return;
@@ -486,11 +505,11 @@ export class GitHubSync {
 
     this.saveIndex();
     this.lastPull = { changed: changed.length, applied, failed };
-    if (failed.length) this.report({ error: `تعذر تنزيل ${failed.length} ملف من المستودع` });
     if (applied) {
       await this.afterApply();
       if (this.onApplied) this.onApplied(applied);
     }
+    if (failed.length) throw new Error(`تعذر تنزيل ${failed.length} ملف. ${failureReason}`.trim());
     return applied;
   }
 
@@ -595,6 +614,8 @@ export class GitHubSync {
 
   /** أول ربط: تحقّق من المستودع ثم ارفع ما على الجهاز ونزّل ما عليه. */
   async connect(cfg) {
+    cfg = { ...cfg, token: String(cfg.token || '').trim() };
+    if (/\s/.test(cfg.token)) throw new Error('فيه مسافة أو سطر داخل التوكن. الصقه كاملًا من GitHub بدون فواصل.');
     await this.verify(cfg);
     saveSyncConfig(cfg);
     this.index = {};

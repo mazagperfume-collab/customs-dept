@@ -153,6 +153,7 @@ export default {
             <button class="btn btn-ghost btn-sm" id="sync-now" ${syncCfg ? '' : 'disabled'}>${icon('download', 16)} مزامنة الآن</button>
             ${syncCfg ? `<button class="btn btn-danger btn-sm" id="sync-off">${icon('close', 16)} فصل المزامنة</button>` : ''}
           </div>
+          <p class="notice warn" id="sync-connect-error" role="alert" hidden></p>
           <div class="divider"></div>
           <dl class="dl" id="sync-status">
             <div><dt>حالة الاتصال</dt><dd>${syncCfg ? 'مرتبطة' : 'غير مرتبطة'}</dd></div>
@@ -303,6 +304,8 @@ export default {
     const syncConnect = root.querySelector('#sync-connect');
     if (syncConnect) {
       syncConnect.addEventListener('click', async () => {
+        const errorBox = root.querySelector('#sync-connect-error');
+        errorBox.hidden = true;
         if (!ctx.sync) { toast('المزامنة غير متاحة في هذه النسخة', 'err'); return; }
         const owner = root.querySelector('#sync-owner').value.trim();
         const repo = root.querySelector('#sync-repo').value.trim();
@@ -315,10 +318,11 @@ export default {
         try {
           const status = await ctx.sync.connect({ owner, repo, branch, token });
           ctx.sync.startAuto();
-          toast(status.pending ? `تم الربط — باقي ${status.pending} تغيير للرفع` : 'تم الربط والمزامنة', 'ok');
+          toast(status.error || (status.pending ? `تم الربط، باقي ${status.pending} تغيير للرفع` : 'تم الربط والمزامنة'), status.error ? 'err' : 'ok');
           ctx.refresh();
         } catch (err) {
-          toast(err.message || 'تعذر الربط', 'err');
+          errorBox.textContent = err.message || 'تعذر الربط';
+          errorBox.hidden = false;
           syncConnect.disabled = false;
           syncConnect.textContent = 'ربط ومزامنة';
         }

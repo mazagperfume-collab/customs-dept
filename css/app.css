@@ -606,3 +606,6 @@ table.data td .small { line-height: 1.4; }
 .acid-source { align-self: flex-start; color: var(--ok); background: var(--ok-bg); border-radius: 999px; padding: 1px 7px; font-size: 11px; }
 .is-acid-filled > .input { border-color: #8bbda1; }
 .bulk-confirm-line { margin-top: 10px; }
+
+#sync-connect-error { margin-top: 10px; }
+#sync-connect-error[hidden] { display: none; }
