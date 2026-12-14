@@ -3,17 +3,19 @@
  */
 import {
   inboundStats, fmtDate, fmtNum, fmtQty, fmtEGP, fmtDays, daysKind, addMonthsISO,
-  todayISO, parseNum, refundBreakdown
+  todayISO, parseNum, refundBreakdown, recalcFIFO
 } from '../calc.js';
 import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS } from '../schema.js';
 import {
-  icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast,
+  icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast, openModal,
   exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
   openDocsManager, docsBadges, openDoc
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
 import { acidNumber, chooseCertificateShipment, clearShipmentLink, findAcidShipments, shipmentLinkCard } from './shipment-links.js';
+
+import { inboundChanges, SETTLEMENT_FIELDS } from '../inbound-audit.js';
 
 const state = { q: '', year: '', guarantee: '' };
 
@@ -83,7 +85,10 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   const autofillFields = Object.keys(inboundFromShipment({}));
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
-    fields: [{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields().map((field) => field.name === 'customsOffice' && values.customsOffice ? { ...field, options: [...new Set([...field.options, values.customsOffice])] } : field)],
+    fields: [{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields().map((field) => ({ ...field,
+      ...(field.name === 'customsOffice' && values.customsOffice ? { options: [...new Set([...field.options, values.customsOffice])] } : {}),
+      required: field.required && (!values.id || (values[field.name] !== '' && values[field.name] != null))
+    }))],
     values: initial,
     submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشهادة',
     onReady: (modal) => {
@@ -130,7 +135,23 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         acid: current ? current.acid || '' : acidNumber(vals.acid) || values.acid || ''
       };
       if (values.id) {
-        await ctx.store.update('inbounds', values.id, payload);
+        if (!current || (values.updatedAt && current.updatedAt !== values.updatedAt)) {
+          helpers.error('الشهادة اتغيرت بعد فتح النموذج. اقفله وافتحها من جديد.');
+          return true;
+        }
+        const changes = inboundChanges(current, payload);
+        const recalcs = changes.some(({key}) => SETTLEMENT_FIELDS.includes(key)) && (ctx.store.state.outbounds || []).length;
+        if (recalcs) {
+          const ok = await confirmAction({ title:'تعديل بيانات التسوية', message:'التعديل ممكن يغيّر تسويات الصادر. هنعيد حسابها بنفس قواعد FIFO الحالية.', confirmLabel:'حفظ وإعادة الحساب' });
+          if (!ok) return true;
+        }
+        await ctx.store.update('inbounds', values.id, payload, { expectedUpdatedAt: current.updatedAt });
+        if (recalcs) {
+          const result = recalcFIFO(ctx.store.state);
+          const now = new Date().toISOString();
+          const previous = new Map(ctx.store.list('outbounds').map((row) => [row.id,row]));
+          await ctx.store.replaceCollection('outbounds', result.outbounds.map((row) => JSON.stringify(row) === JSON.stringify(previous.get(row.id)) ? row : { ...row, updatedAt: now }));
+        }
         toast('تم حفظ التعديل', 'ok');
       } else {
         const created = await ctx.store.insert('inbounds', payload);
@@ -386,6 +407,7 @@ export function renderInboundDetail(root, ctx, id) {
       <div class="row">
         <button class="btn btn-ghost btn-sm" data-act="docs">${icon('file', 16)} المستندات${(inb.docs || []).length ? ` (${(inb.docs || []).length})` : ''}</button>
         ${qrLabelButton()}
+        <button class="btn btn-soft btn-sm" type="button" data-act="audit">${icon('clock',16)} سجل التعديلات</button>
         <button class="btn btn-ghost btn-sm" data-act="extend">${icon('clock', 16)} مد مهلة الضمان</button>
         <button class="btn btn-ghost btn-sm" data-act="edit">${icon('edit', 16)} تعديل</button>
         <button class="btn btn-danger btn-sm" data-act="del">${icon('trash', 16)} حذف</button>
@@ -487,6 +509,7 @@ export function renderInboundDetail(root, ctx, id) {
     const act = e.target.closest('[data-act]');
     if (!act) return;
     if (act.dataset.act === 'edit') openInboundForm(ctx, inb);
+    if (act.dataset.act === 'audit') openInboundHistory(ctx.store.find('inbounds', inb.id) || inb);
     if (act.dataset.act === 'docs') openInboundDocs(ctx, inb);
     if (act.dataset.act === 'pick-shipment') chooseCertificateShipment(ctx, inb);
     if (act.dataset.act === 'unlink-shipment') clearShipmentLink(ctx, inb);
@@ -513,4 +536,17 @@ export function renderInboundDetail(root, ctx, id) {
       });
     }
   });
+}
+
+function openInboundHistory(record) {
+  const history = Array.isArray(record.inboundHistory) ? [...record.inboundHistory].reverse() : [];
+  const timestamp = (stamp) => {
+    const time = new Date(stamp);
+    return Number.isFinite(time.getTime()) ? time.toLocaleString('ar-EG', { timeZone:'Africa/Cairo', dateStyle:'short', timeStyle:'short' }) : 'وقت غير متاح';
+  };
+  openModal({ title: `سجل تعديلات الوارد ${record.certNo || ''}`, wide: true,
+    body: history.length ? `<ol class="cert-audit-list">${history.map((item) => `<li>
+      <div><strong>${esc(timestamp(item.at))}</strong> <span class="small muted">بتوقيت القاهرة · ${esc(item.by || 'الاسم غير مسجل')}</span></div>
+      <ul>${(item.changes || []).map((change) => `<li><strong>${esc(change.label)}:</strong> من <bdi>${esc(change.from || 'فارغ')}</bdi> إلى <bdi>${esc(change.to || 'فارغ')}</bdi></li>`).join('')}</ul></li>`).join('')}</ol>` : '<p>لسه مفيش تعديلات مسجلة. التعديلات القديمة قبل إضافة السجل مش هتظهر هنا.</p>',
+    footer: '<button class="btn btn-ghost" data-close>إغلاق</button>' });
 }

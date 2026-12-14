@@ -9,6 +9,8 @@
 import { APP, COLLECTIONS, LEGACY_KEYS } from './schema.js';
 import { SUBMISSION_COLL, LOCK_ERROR, applyCertificateChange, certificateLocked, initCertificateLock } from './certificate-audit.js';
 
+import { withInboundAudit } from './inbound-audit.js';
+
 let counter = 0;
 export function uid(prefix = 'r') {
   counter += 1;
@@ -213,7 +215,7 @@ export class Store {
     if (!cert || this.find('shipments', values.id)) throw new Error('تعذر الربط؛ أحد السجلات اتغير.');
     const now = new Date().toISOString();
     const shipment = this.normalize('shipments', { ...values, createdAt: now, updatedAt: now });
-    const inbound = { ...cert, shipmentId: shipment.id, acid: shipment.acid, updatedAt: now };
+    const inbound = { ...cert, ...withInboundAudit(cert, { shipmentId: shipment.id, acid: shipment.acid }, { ...state, shipments: [shipment, ...state.shipments] }, now), updatedAt: now };
     state.shipments = [shipment, ...previous.shipments];
     state.inbounds = previous.inbounds.map((row) => row.id === certId ? inbound : row);
     try { await this.persist(); }
@@ -242,11 +244,14 @@ export class Store {
   }
 
   async update(coll, id, patch, audit = {}) {
+    if (coll === 'inbounds' && audit.expectedUpdatedAt !== undefined && this.find(coll, id)?.updatedAt !== audit.expectedUpdatedAt) {
+      throw new Error('الشهادة اتغيرت على جهاز آخر. افتحها من جديد قبل الحفظ.');
+    }
     let updated = null;
     this.state[coll] = this.list(coll).map((row) => {
       if (row.id !== id) return row;
       const at = new Date().toISOString();
-      const values = coll === SUBMISSION_COLL ? applyCertificateChange(row, patch, { ...audit, by: audit.by || this.state.settings.preparedBy, at }) : patch;
+      const values = coll === SUBMISSION_COLL ? applyCertificateChange(row, patch, { ...audit, by: audit.by || this.state.settings.preparedBy, at }) : coll === 'inbounds' ? withInboundAudit(row, patch, this.state, at) : patch;
       updated = { ...row, ...values, id: row.id, createdAt: row.createdAt, updatedAt: at };
       return updated;
     });
