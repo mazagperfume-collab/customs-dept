@@ -1,9 +1,9 @@
 const FIELD_NAMES = {
-  serialNo:'المسلسل', certNo:'رقم الإفراج', year:'السنة', releaseDate:'تاريخ الإفراج', factoryArrival:'وصول المصنع',
+  serialNo:'المسلسل', certNo:'رقم الإفراج', year:'السنة', releaseType:'نوع الإفراج', releaseDate:'تاريخ الإفراج', factoryArrival:'وصول المصنع',
   supplierName:'اسم المورد', invoiceNo:'رقم الفاتورة', invoiceDate:'تاريخ الفاتورة', importerName:'المستورد',
   bl:'البوليصة', port:'ميناء الوصول', arrivalDate:'تاريخ الوصول للميناء', shipmentType:'نوع الشحن',
   declaration:'رقم البيان', shippingPort:'ميناء الشحن', shippingDate:'تاريخ الشحن', materialName:'الخامة',
-  productType:'نوع المنتج', qty:'الكمية بالطن', unitPrice:'سعر الوحدة', customsOffice:'الجمرك',
+  productType:'نوع المنتج', itemName:'اسم الصنف', qty:'الكمية بالطن', unitPrice:'سعر الوحدة', customsOffice:'الجمرك',
   guaranteeType:'نوع الضمان', bankName:'البنك', guaranteeDate:'تاريخ الضمان', guaranteeExpiry:'انتهاء الضمان',
   guaranteeNo:'رقم الضمان', taxValue:'قيمة الضمان', notes:'الملاحظات', acid:'رقم ACID', shipmentId:'الشحنة المرتبطة', docs:'المستندات'
 };

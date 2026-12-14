@@ -5,7 +5,7 @@ import {
   inboundStats, fmtDate, fmtNum, fmtQty, fmtEGP, fmtDays, daysKind, addMonthsISO,
   todayISO, parseNum, refundBreakdown, recalcFIFO
 } from '../calc.js';
-import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS, PORTS, INBOUND_SHIPMENT_TYPES } from '../schema.js';
+import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS, PORTS, INBOUND_SHIPMENT_TYPES, RELEASE_TYPES } from '../schema.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast, openModal,
   exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
@@ -22,13 +22,13 @@ const state = { q: '', year: '', guarantee: '' };
 /** أعمدة قالب الاستيراد — نفس أسماء الأعمدة التي يقرأها الاستيراد. */
 export const INBOUND_TEMPLATE = {
   filename: 'قالب_بيانات_الوارد.xlsx',
-  columns: ['م', 'رقم الافراج', 'السنة', 'تاريخ الافراج', 'وصول المصنع', 'أسم المورد', 'رقم الفاتوره',
-    'تاريخ الفاتورة', 'نوع الخامة', 'نوع المنتج', 'الكمية بالطن', 'سعر الوحدة', 'الجمرك', 'نوع الضمان',
+  columns: ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'وصول المصنع', 'أسم المورد', 'رقم الفاتوره',
+    'تاريخ الفاتورة', 'نوع الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'سعر الوحدة', 'الجمرك', 'نوع الضمان',
     'البنك', 'تاريخ الضمان', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان'],
   sample: {
-    'م': 1, 'رقم الافراج': '00000 / 2026', 'السنة': 2026, 'تاريخ الافراج': '01/03/2026',
+    'م': 1, 'رقم الافراج': '00000 / 2026', 'السنة': 2026, 'نوع الافراج': 'سماح مؤقت', 'تاريخ الافراج': '01/03/2026',
     'وصول المصنع': '05/03/2026', 'أسم المورد': 'مورد تجريبي', 'رقم الفاتوره': 'INV-TEST-000',
-    'تاريخ الفاتورة': '20/02/2026', 'نوع الخامة': 'خامة تجريبية', 'نوع المنتج': 'منتج تجريبي',
+    'تاريخ الفاتورة': '20/02/2026', 'نوع الخامة': 'خامة تجريبية', 'نوع المنتج': 'منتج تجريبي', 'اسم الصنف': 'صنف تجريبي',
     'الكمية بالطن': 25, 'سعر الوحدة': 1000, 'الجمرك': CUSTOMS_OFFICES[0],
     'نوع الضمان': 'خطاب ضمان بنكي', 'البنك': 'بنك تجريبي', 'تاريخ الضمان': '25/02/2026',
     'تاريخ انتهاء الضمان': '01/03/2027', 'رقم خطاب الضمان': 'LG-TEST-000', 'قيمة الضمان': 1000
@@ -48,12 +48,22 @@ export function systemYears(data = {}) {
   ];
 }
 
+/** الحقول الإلزامية بس في حالة سماح مؤقت. */
+export const TEMP_REQUIRED = [
+  { key: 'materialName', label: 'نوع الخامة' },
+  { key: 'productType', label: 'نوع المنتج' },
+  { key: 'qty', label: 'الكمية بالطن' },
+  { key: 'customsOffice', label: 'الجمرك' },
+  { key: 'guaranteeType', label: 'نوع الضمان' }
+];
+
 export function inboundFields(data = {}) {
   const years = yearOptions(systemYears(data));
   return [
     { name: 'serialNo', label: 'م (المسلسل)', type: 'number', help: 'يُترك فارغًا ليُسند تلقائيًا' },
     { name: 'certNo', label: 'رقم الافراج', required: true },
     { name: 'year', label: 'السنة', type: 'select', required: true, options: years, allowBlank: true, blankLabel: 'اختر السنة' },
+    { name: 'releaseType', label: 'نوع الإفراج', type: 'select', required: true, options: RELEASE_TYPES, help: 'الحقول الإلزامية بتتغير حسب نوع الإفراج: سماح مؤقت يلزم الخامة والمنتج والكمية والجمرك والضمان.' },
     { name: 'releaseDate', label: 'تاريخ الافراج', type: 'date', required: true },
     { name: 'factoryArrival', label: 'وصول المصنع', type: 'date' },
     { name: 'supplierName', label: 'أسم المورد', required: true },
@@ -66,12 +76,13 @@ export function inboundFields(data = {}) {
     { name: 'shipmentType', label: 'نوع الشحن', type: 'select', options: INBOUND_SHIPMENT_TYPES, allowBlank: true, blankLabel: 'اختر نوع الشحن' },
     { name: 'shippingPort', label: 'ميناء الشحن', type: 'select', options: PORTS.filter((p) => p !== 'أخرى'), allowBlank: true, blankLabel: 'اختر الميناء' },
     { name: 'shippingDate', label: 'تاريخ الشحن', type: 'date' },
-    { name: 'materialName', label: 'نوع الخامة', required: true },
-    { name: 'productType', label: 'نوع المنتج', required: true },
-    { name: 'qty', label: 'الكمية بالطن', type: 'number', required: true, step: '0.001' },
+    { name: 'materialName', label: 'نوع الخامة' },
+    { name: 'productType', label: 'نوع المنتج' },
+    { name: 'itemName', label: 'اسم الصنف' },
+    { name: 'qty', label: 'الكمية بالطن', type: 'number', step: '0.001' },
     { name: 'unitPrice', label: 'سعر الوحدة (ج.م / طن)', type: 'number', step: '0.01' },
-    { name: 'customsOffice', label: 'الجمرك', type: 'select', options: CUSTOMS_OFFICES, required: true, allowBlank: true, blankLabel: 'اختر الجمرك' },
-    { name: 'guaranteeType', label: 'نوع الضمان', type: 'select', required: true, options: GUARANTEE_TYPES.map((g) => ({ value: g, label: GUARANTEE_LABELS[g] })) },
+    { name: 'customsOffice', label: 'الجمرك', type: 'select', options: CUSTOMS_OFFICES, allowBlank: true, blankLabel: 'اختر الجمرك' },
+    { name: 'guaranteeType', label: 'نوع الضمان', type: 'select', options: GUARANTEE_TYPES.map((g) => ({ value: g, label: GUARANTEE_LABELS[g] })) },
     { name: 'bankName', label: 'البنك' },
     { name: 'guaranteeDate', label: 'تاريخ الضمان', type: 'date' },
     { name: 'guaranteeExpiry', label: 'تاريخ انتهاء الضمان', type: 'date', required: true },
@@ -87,6 +98,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   const initial = {
     serialNo: nextSerial(data),
     year: String(new Date().getFullYear()),
+    releaseType: values.id ? (values.releaseType || '') : 'سماح مؤقت',
     guaranteeExpiry: addMonthsISO(todayISO(), TEMP_MONTHS),
     guaranteeType: GUARANTEE_TYPES[0],
     ...values
@@ -104,6 +116,21 @@ export function openInboundForm(ctx, values = {}, options = {}) {
     onReady: (modal) => {
       const input = modal.root.querySelector('#f_acid');
       autofill = bindAcidAutofill(modal.root, autofillFields, values.acidAutofill, values.acidAutofillManual);
+      const releaseEl = modal.root.querySelector('#f_releaseType');
+      if (releaseEl) {
+        const sync = () => {
+          const on = releaseEl.value === 'سماح مؤقت';
+          TEMP_REQUIRED.forEach(({ key }) => {
+            const el = modal.root.querySelector(`#f_${key}`);
+            if (!el) return;
+            if (on) el.setAttribute('required', 'required'); else el.removeAttribute('required');
+            const wrap = el.closest('.field');
+            if (wrap) wrap.classList.toggle('req', on);
+          });
+        };
+        releaseEl.addEventListener('change', sync);
+        sync();
+      }
       if (!input || values.id) return;
       const note = document.createElement('p'); note.className = 'small muted'; note.setAttribute('role','status'); input.after(note);
       const update = () => {
@@ -114,6 +141,17 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       input.addEventListener('input',update); update();
     },
     onSubmit: async (vals, helpers) => {
+      if (vals.releaseType === 'سماح مؤقت') {
+        const missing = TEMP_REQUIRED.find(({ key }) => {
+          const v = vals[key];
+          if (key === 'qty') return !(parseNum(v) > 0);
+          return String(v === null || v === undefined ? '' : v).trim() === '';
+        });
+        if (missing) {
+          helpers.error(`في «سماح مؤقت» الحقل ده إلزامي: ${missing.label}`);
+          return true;
+        }
+      }
       const current = values.id ? ctx.store.find('inbounds', values.id) : null;
       if (!values.id && values.shipmentId && !ctx.store.find('shipments', values.shipmentId)) {
         helpers.error('الشحنة لم تعد موجودة. افتح الشحنة من جديد قبل إنشاء الشهادة.');
@@ -238,6 +276,7 @@ export default {
             serialNo: parseNum(pick(o, ['م', 'المسلسل', 'serialNo'])) || '',
             certNo,
             year: pick(o, ['السنة', 'year']) || (release ? release.slice(0, 4) : ''),
+            releaseType: pick(o, ['نوع الافراج', 'نوع الإفراج', 'releaseType']),
             releaseDate: release,
             factoryArrival: pick(o, ['وصول المصنع', 'factoryArrival']),
             supplierName: pick(o, ['المورد', 'أسم المورد', 'اسم المورد', 'supplierName']),
@@ -245,6 +284,7 @@ export default {
             invoiceDate: pick(o, ['تاريخ الفاتورة', 'invoiceDate']),
             materialName: pick(o, ['الخامة', 'نوع الخامة', 'materialName']),
             productType: pick(o, ['نوع المنتج', 'productType']),
+            itemName: pick(o, ['اسم الصنف', 'الصنف', 'itemName']),
             qty: parseNum(pick(o, ['الكمية بالطن', 'الكمية', 'qty'])),
             unitPrice: parseNum(pick(o, ['سعر الوحدة', 'unitPrice'])),
             customsOffice: pick(o, ['الجمرك', 'customsOffice']),
@@ -264,10 +304,10 @@ export default {
       });
     }
     if (action === 'export') {
-      const rows = [['م', 'رقم الافراج', 'السنة', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية']];
+      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية']];
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
-        rows.push([i.serialNo, i.certNo, i.year, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType,
+        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName,
           parseNum(i.qty), i.customsOffice, GUARANTEE_LABELS[i.guaranteeType] || i.guaranteeType, i.bankName,
           fmtDate(i.guaranteeExpiry), i.guaranteeNo, parseNum(i.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0]);
       });
@@ -439,6 +479,7 @@ export function renderInboundDetail(root, ctx, id) {
           <dl class="dl">
             <div><dt>رقم الافراج</dt><dd>${dash(inb.certNo)}</dd></div>
             <div><dt>السنة</dt><dd>${dash(inb.year)}</dd></div>
+            <div><dt>نوع الإفراج</dt><dd>${dash(inb.releaseType)}</dd></div>
             <div><dt>تاريخ الافراج</dt><dd>${esc(fmtDate(inb.releaseDate))}</dd></div>
             <div><dt>وصول المصنع</dt><dd>${esc(fmtDate(inb.factoryArrival))}</dd></div>
             <div><dt>أسم المورد</dt><dd>${dash(inb.supplierName)}</dd></div>
@@ -453,6 +494,7 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>تاريخ الشحن</dt><dd>${esc(fmtDate(inb.shippingDate))}</dd></div>
             <div><dt>نوع الخامة</dt><dd>${dash(inb.materialName)}</dd></div>
             <div><dt>نوع المنتج</dt><dd>${dash(inb.productType)}</dd></div>
+            <div><dt>اسم الصنف</dt><dd>${dash(inb.itemName)}</dd></div>
             <div><dt>الكمية بالطن</dt><dd>${fmtQty(inb.qty)}</dd></div>
             <div><dt>سعر الوحدة</dt><dd>${fmtNum(inb.unitPrice)}</dd></div>
             <div><dt>الجمرك</dt><dd>${dash(inb.customsOffice)}</dd></div>

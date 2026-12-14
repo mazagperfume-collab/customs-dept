@@ -6,7 +6,7 @@
 export const APP = {
   name: 'منظومة قسم التخليص الجمركي',
   subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
-  version: '3.1.0',
+  version: '3.2.0',
   schemaVersion: 3,
   storageKey: 'mazag_customs_dept_v3',
   defaultOrg: 'شركة الأمل الشريف للبلاستيك',
@@ -23,6 +23,8 @@ export const LEGACY_KEYS = {
 /* ------------------------------- الشحنات -------------------------------- */
 
 export const SHIPMENT_TYPES = ['استيراد نهائي', 'سماح مؤقت', 'تصدير نهائي', 'دروباك'];
+/** نوع الإفراج في شهادات الوارد — سماح مؤقت هو اللي بيشد الحقول الإلزامية. */
+export const RELEASE_TYPES = ['سماح مؤقت', 'إفراج نهائي', 'دروباك'];
 /** نوع الشحن في شهادات الوارد — نفس مفردات بيانات نافذة (بحري/جوي). */
 export const INBOUND_SHIPMENT_TYPES = ['شحن بحرى', 'شحن جوى', 'شحن برى'];
 export const SHIPMENT_STATUS = ['قيد الشحن', 'تحت التخليص', 'عرض رقابي', 'مفرج عنها', 'تم الإغلاق'];
@@ -81,8 +83,8 @@ export function blankShipment() {
 
 export function blankInbound() {
   return {
-    id: '', serialNo: '', certNo: '', year: '', releaseDate: '', factoryArrival: '',
-    supplierName: '', invoiceNo: '', invoiceDate: '', materialName: '', productType: '',
+    id: '', serialNo: '', certNo: '', year: '', releaseType: '', releaseDate: '', factoryArrival: '',
+    supplierName: '', invoiceNo: '', invoiceDate: '', materialName: '', productType: '', itemName: '',
     qty: 0, unitPrice: 0, unit: 'طن', customsOffice: '', guaranteeType: GUARANTEE_TYPES[0],
     bankName: '', guaranteeDate: '', guaranteeExpiry: '', guaranteeNo: '', taxValue: 0,
     durationMonths: TEMP_MONTHS, shipmentId: '', bl: '', acid: '', notes: '',
