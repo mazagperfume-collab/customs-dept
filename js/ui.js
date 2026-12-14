@@ -22,6 +22,63 @@ export function dash(value) {
   return esc(v);
 }
 
+/* -------------------------------- التواريخ ------------------------------- */
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+/** تاريخ محفوظ (ISO أو نص قديم) ← صيغة العرض داخل الحقول dd/mm/yyyy. */
+export function isoToDMY(value) {
+  const s = String(value === null || value === undefined ? '' : value).trim();
+  if (!s) return '';
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  if (iso) return `${pad2(iso[3])}/${pad2(iso[2])}/${iso[1]}`;
+  const dmy = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$/.exec(s);
+  if (dmy) return `${pad2(dmy[1])}/${pad2(dmy[2])}/${dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3]}`;
+  return s;
+}
+
+/** dd/mm/yyyy أو d/m/yy أو 01032026 أو ISO ← ISO، وفارغ لو التاريخ غير صحيح. */
+export function dmyToISO(value) {
+  const s = String(value === null || value === undefined ? '' : value).trim();
+  if (!s) return '';
+  let y = 0; let m = 0; let d = 0;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  const dmy = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$/.exec(s);
+  const digits = /^(\d{2})(\d{2})(\d{2,4})$/.exec(s.replace(/\s+/g, ''));
+  if (iso) { y = Number(iso[1]); m = Number(iso[2]); d = Number(iso[3]); }
+  else if (dmy) { d = Number(dmy[1]); m = Number(dmy[2]); y = Number(dmy[3]); }
+  else if (digits) { d = Number(digits[1]); m = Number(digits[2]); y = Number(digits[3]); }
+  else return '';
+  if (y < 100) y += 2000;
+  if (!(y >= 1900 && y <= 2200) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return '';
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return '';
+  return `${y}-${pad2(m)}-${pad2(d)}`;
+}
+
+/** أول حقل تاريخ فيه نص غير مفهوم — للتحقق قبل الحفظ. */
+export function invalidDateField(fields) {
+  return fields.find((f) => {
+    if (f.type !== 'date') return false;
+    const el = document.getElementById(`f_${f.name}`);
+    if (!el) return false;
+    const raw = String(el.value || '').trim();
+    return raw !== '' && !dmyToISO(raw);
+  }) || null;
+}
+
+/** خيارات قائمة السنة: سنوات البيانات المسجلة + السنوات القريبة من النهارده. */
+export function yearOptions(years = [], { back = 7, forward = 1 } = {}) {
+  const now = new Date().getFullYear();
+  const set = new Set();
+  for (let y = now + forward; y >= now - back; y -= 1) set.add(String(y));
+  (years || []).forEach((y) => {
+    const s = String(y === null || y === undefined ? '' : y).trim();
+    if (/^\d{4}$/.test(s)) set.add(s);
+  });
+  return [...set].sort((a, b) => Number(b) - Number(a));
+}
+
 /* -------------------------------- أيقونات -------------------------------- */
 
 const PATHS = {
@@ -77,7 +134,7 @@ export function toast(message, kind = '') {
 
 /* -------------------------------- النوافذ -------------------------------- */
 
-export function openModal({ title, body, footer = '', wide = false, onClose = null }) {
+export function openModal({ title, body, footer = '', wide = false, onClose = null, enterSubmit = '[data-submit], [data-save]' }) {
   const root = document.getElementById('modal-root');
   const scrim = document.createElement('div');
   scrim.className = 'modal-scrim';
@@ -91,6 +148,8 @@ export function openModal({ title, body, footer = '', wide = false, onClose = nu
       ${footer ? `<div class="modal-foot">${footer}</div>` : ''}
     </div>`;
   root.appendChild(scrim);
+  bindDateInputs(scrim);
+  bindEnterNavigation(scrim, enterSubmit);
   const close = () => {
     if (!scrim.isConnected) return;
     document.removeEventListener('keydown', onKey);
@@ -127,6 +186,50 @@ export function confirmAction({ title = 'تأكيد', message = '', confirmLabel
   });
 }
 
+/* ------------------------------ التنقل بالمفاتيح ------------------------------ */
+
+/** Enter ينقل للخانة اللي بعدها، وفي آخر خانة يحفظ. Shift+Enter في الملاحظات يكتب سطر جديد. */
+export function bindEnterNavigation(root, submitSelector = '[data-submit], [data-save]') {
+  const order = () => Array.from(root.querySelectorAll('input, select, textarea')).filter((el) => (
+    !el.disabled && !el.readOnly && el.offsetParent !== null
+    && !['hidden', 'checkbox', 'radio', 'file', 'button', 'submit', 'reset'].includes(el.type)
+  ));
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.altKey) return;
+    const el = e.target;
+    if (!el || !el.matches || !el.matches('input, select, textarea')) return;
+    if (el.tagName === 'TEXTAREA' && (e.shiftKey || e.ctrlKey || e.metaKey)) return;
+    const list = order();
+    const index = list.indexOf(el);
+    if (index === -1) return;
+    e.preventDefault();
+    const next = list[index + 1];
+    if (next) {
+      next.focus();
+      if (next.tagName === 'INPUT' && next.select) next.select();
+      return;
+    }
+    const submit = root.querySelector(submitSelector);
+    if (submit && !submit.disabled) submit.click();
+  });
+}
+
+/** حقول التاريخ النصية: تقبل أرقام فقط أثناء الكتابة، وتتظبط على dd/mm/yyyy عند الخروج. */
+export function bindDateInputs(root) {
+  root.querySelectorAll('[data-date-input]').forEach((el) => {
+    if (el.dataset.dateBound) return;
+    el.dataset.dateBound = '1';
+    el.addEventListener('input', () => {
+      const clean = el.value.replace(/[^\d/.\-]/g, '');
+      if (clean !== el.value) el.value = clean;
+    });
+    el.addEventListener('blur', () => {
+      const iso = dmyToISO(el.value);
+      if (iso) el.value = isoToDMY(iso);
+    });
+  });
+}
+
 /* -------------------------------- النماذج -------------------------------- */
 
 function control(field, value) {
@@ -146,10 +249,18 @@ function control(field, value) {
   if (field.type === 'textarea') {
     return `<textarea ${common} rows="${field.rows || 3}" placeholder="${esc(field.placeholder || '')}">${esc(v)}</textarea>`;
   }
+  if (field.type === 'combo') {
+    const listId = `${id}-list`;
+    return `<input class="input" type="text" ${common} value="${esc(v)}" list="${listId}" autocomplete="off" placeholder="${esc(field.placeholder || '')}">
+      <datalist id="${listId}">${(field.options || []).map((opt) => `<option value="${esc(typeof opt === 'object' ? opt.value : opt)}"></option>`).join('')}</datalist>`;
+  }
+  if (field.type === 'date') {
+    return `<input class="input" type="text" inputmode="numeric" autocomplete="off" maxlength="10" data-date-input ${common} value="${esc(isoToDMY(v))}" placeholder="dd/mm/yyyy">`;
+  }
   if (field.type === 'checkbox') {
     return `<label class="check-row"><input type="checkbox" ${common} ${v ? 'checked' : ''}> ${esc(field.checkboxLabel || field.label)}</label>`;
   }
-  const type = field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : field.type === 'tel' ? 'tel' : 'text';
+  const type = field.type === 'number' ? 'number' : field.type === 'tel' ? 'tel' : 'text';
   const step = field.type === 'number' ? `step="${field.step || 'any'}"` : '';
   return `<input class="input" type="${type}" ${common} ${step} value="${esc(v)}" ${field.readonly ? 'readonly' : ''} placeholder="${esc(field.placeholder || '')}" ${field.inputmode ? `inputmode="${field.inputmode}"` : ''}>`;
 }
@@ -176,6 +287,7 @@ export function readForm(fields) {
     const el = document.getElementById(`f_${f.name}`);
     if (!el) return;
     if (f.type === 'checkbox') values[f.name] = el.checked;
+    else if (f.type === 'date') values[f.name] = dmyToISO(el.value);
     else if (f.type === 'number') values[f.name] = parseNum(el.value);
     else values[f.name] = el.value.trim();
   });
@@ -206,6 +318,11 @@ export function formModal({ title, fields, values = {}, submitLabel = 'حفظ', 
 
   const submit = async () => {
     const formEl = m.root.querySelector('#modal-form');
+    const badDate = invalidDateField(fields);
+    if (badDate) {
+      showError(`التاريخ في «${badDate.label}» غير صحيح. اكتبه بصيغة يوم/شهر/سنة، مثال: 05/03/2026`);
+      return;
+    }
     const missing = fields.filter((f) => f.required).find((f) => {
       const el = document.getElementById(`f_${f.name}`);
       return el && !String(el.value || '').trim();
@@ -225,12 +342,6 @@ export function formModal({ title, fields, values = {}, submitLabel = 'حفظ', 
 
   m.root.addEventListener('click', (e) => {
     if (e.target.closest('[data-submit]')) submit();
-  });
-  m.root.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
-      e.preventDefault();
-      submit();
-    }
   });
   if (onReady) onReady(m);
   return m;
@@ -521,6 +632,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
   let list = Array.isArray(docs) ? docs.map((d) => ({ ...d })) : [];
   const modal = openModal({
     title,
+    enterSubmit: '#doc-add-link',
     body: `
       <div class="notice" style="margin-bottom:12px">${icon('alert')}
         <div>الملفات الصغيرة (حتى 700 كيلوبايت) تُحفظ داخل البرنامج. للملفات الكبيرة ارفعها على Google Drive وأضف الرابط بدلًا من الملف.</div>

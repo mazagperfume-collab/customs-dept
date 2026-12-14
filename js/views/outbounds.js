@@ -8,8 +8,9 @@ import {
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, openModal, confirmAction, toast,
   exportXLSX, searchMatch, debounce, bindBulk, importModal, downloadTemplate,
-  openDocsManager, docsBadges, openDoc
+  openDocsManager, docsBadges, openDoc, yearOptions, isoToDMY, dmyToISO
 } from '../ui.js';
+import { systemYears } from './inbounds.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { toISODate } from '../store.js';
 
@@ -80,8 +81,10 @@ export function openOutboundForm(ctx, values = {}) {
     body: `
       <div class="form-grid" style="margin-bottom:14px">
         <div class="field req"><label>رقم الصادر</label><input id="ob-cert" value="${esc(values.certNo || '')}" placeholder="مثال: EXP-2026-774"></div>
-        <div class="field req"><label>السنة</label><input id="ob-year" type="number" value="${esc(values.year || new Date().getFullYear())}"></div>
-        <div class="field req"><label>تاريخ التصدير</label><input id="ob-date" type="date" value="${esc(values.exportDate || todayISO())}"></div>
+        <div class="field req"><label>السنة</label><select id="ob-year">
+          ${yearOptions(systemYears(data)).map((y) => `<option value="${esc(y)}" ${String(values.year || new Date().getFullYear()) === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}
+        </select></div>
+        <div class="field req"><label>تاريخ التصدير</label><input id="ob-date" data-date-input type="text" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="dd/mm/yyyy" value="${esc(isoToDMY(values.exportDate || todayISO()))}"></div>
         <div class="field req"><label>العميل</label><input id="ob-customer" value="${esc(values.customer || '')}" placeholder="مثال: عميل تصدير مواسير"></div>
       </div>
       <div class="section-title">الأصناف المصدرة</div>
@@ -184,12 +187,12 @@ export function openOutboundForm(ctx, values = {}) {
   modal.root.querySelector('[data-save]').addEventListener('click', async () => {
     const certNo = modal.root.querySelector('#ob-cert').value.trim();
     const year = modal.root.querySelector('#ob-year').value.trim();
-    const exportDate = modal.root.querySelector('#ob-date').value;
+    const exportDate = dmyToISO(modal.root.querySelector('#ob-date').value);
     const customer = modal.root.querySelector('#ob-customer').value.trim();
     const previewEl = modal.root.querySelector('#ob-preview');
 
     if (!certNo || !exportDate || !customer) {
-      previewEl.innerHTML = `<div class="notice warn">${icon('alert')}<div>رقم الصادر وتاريخ التصدير والعميل مطلوبة.</div></div>`;
+      previewEl.innerHTML = `<div class="notice warn">${icon('alert')}<div>${!exportDate && modal.root.querySelector('#ob-date').value.trim() ? 'تاريخ التصدير لازم يكون بصيغة يوم/شهر/سنة، مثال: 05/03/2026.' : 'رقم الصادر وتاريخ التصدير والعميل مطلوبة.'}</div></div>`;
       return;
     }
     const dup = (data.outbounds || []).find((o) => o.id !== values.id && String(o.certNo).trim() === certNo);
@@ -211,7 +214,7 @@ export function openOutboundForm(ctx, values = {}) {
       return;
     }
 
-    const payload = { certNo, year, exportDate, customer, items: cleaned, allocations: sim.allocations };
+    const payload = { certNo, year: parseNum(year) || year, exportDate, customer, items: cleaned, allocations: sim.allocations };
     if (isEdit) {
       await ctx.store.update('outbounds', values.id, payload);
     } else {

@@ -6,7 +6,7 @@
 export const APP = {
   name: 'منظومة قسم التخليص الجمركي',
   subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
-  version: '3.0.0',
+  version: '3.1.0',
   schemaVersion: 3,
   storageKey: 'mazag_customs_dept_v3',
   defaultOrg: 'شركة الأمل الشريف للبلاستيك',
@@ -23,6 +23,8 @@ export const LEGACY_KEYS = {
 /* ------------------------------- الشحنات -------------------------------- */
 
 export const SHIPMENT_TYPES = ['استيراد نهائي', 'سماح مؤقت', 'تصدير نهائي', 'دروباك'];
+/** نوع الشحن في شهادات الوارد — نفس مفردات بيانات نافذة (بحري/جوي). */
+export const INBOUND_SHIPMENT_TYPES = ['شحن بحرى', 'شحن جوى', 'شحن برى'];
 export const SHIPMENT_STATUS = ['قيد الشحن', 'تحت التخليص', 'عرض رقابي', 'مفرج عنها', 'تم الإغلاق'];
 export const INCOTERMS = ['FOB', 'CIF', 'EXW', 'CFR', 'DDP', 'FCA', 'CPT', 'DAP'];
 export const PORTS = ['الإسكندرية', 'الدخيلة', 'بورسعيد', 'دمياط', 'السخنة', 'الأدبية', 'سفاجا', 'نويبع', 'مطار القاهرة', 'برج العرب', 'أخرى'];

@@ -12,8 +12,9 @@ import {
 import {
   icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce, importModal,
   openModal, fieldsHTML, readForm, openDocsManager, docsBadges, openDoc, printHTML,
-  downloadTemplate, bindBulk
+  downloadTemplate, bindBulk, yearOptions, invalidDateField
 } from '../ui.js';
+import { systemYears } from './inbounds.js';
 import { bindLabelButton, bulkLabels, qrLabelButton } from '../certificate-qr.js';
 import { bindCertificateRate } from '../exchange-rate.js';
 import { certificateHasAudit, certificateLocked } from '../certificate-audit.js';
@@ -117,7 +118,7 @@ function openCertForm(ctx, values = {}) {
 
   const fields = [
     { name: 'fileNo', label: 'رقم التسلسل' },
-    { name: 'certYear', label: 'سنة الشهادة', type: 'number' },
+    { name: 'certYear', label: 'سنة الشهادة', type: 'select', options: yearOptions(systemYears(data)), allowBlank: true, blankLabel: 'اختر السنة' },
     { name: 'certNo', label: 'رقم الشهادة الجمركية', required: true },
     { name: 'certDate', label: 'تاريخ الشهادة', type: 'date' },
     { name: 'deadlineDate', label: 'نهاية المهلة القانونية', type: 'date', help: 'اتركه فارغًا ليُحسب سنة من تاريخ الشهادة' },
@@ -282,6 +283,8 @@ function openCertForm(ctx, values = {}) {
   const fxReference = bindCertificateRate(modal.root, values);
 
   modal.root.querySelector('[data-save]').addEventListener('click', async () => {
+    const badDate = invalidDateField(fields);
+    if (badDate) return showError(`التاريخ في «${badDate.label}» غير صحيح. اكتبه بصيغة يوم/شهر/سنة، مثال: 05/03/2026`);
     const vals = readForm(fields);
     if (!vals.certNo) return showError('رقم الشهادة الجمركية مطلوب.');
     if (!vals.clientName) return showError('اسم العميل مطلوب.');
@@ -633,7 +636,7 @@ function openItemForm(ctx, values = {}) {
   return formModal({
     title: values.id ? 'تعديل صنف' : 'تسجيل صنف ونسب الدعم',
     fields: [
-      { name: 'year', label: 'السنة المالية', type: 'number', required: true },
+      { name: 'year', label: 'السنة المالية', type: 'select', required: true, options: yearOptions(systemYears(ctx.data)) },
       { name: 'code', label: 'كود الصنف', required: true },
       { name: 'name', label: 'اسم الصنف' },
       { name: 'localPercent', label: 'نسبة المكون المحلي %', type: 'number', step: '0.01' },

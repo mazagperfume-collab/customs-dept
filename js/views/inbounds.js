@@ -5,11 +5,11 @@ import {
   inboundStats, fmtDate, fmtNum, fmtQty, fmtEGP, fmtDays, daysKind, addMonthsISO,
   todayISO, parseNum, refundBreakdown, recalcFIFO
 } from '../calc.js';
-import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS } from '../schema.js';
+import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS, PORTS, INBOUND_SHIPMENT_TYPES } from '../schema.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast, openModal,
   exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
-  openDocsManager, docsBadges, openDoc
+  openDocsManager, docsBadges, openDoc, yearOptions
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
@@ -39,11 +39,21 @@ function nextSerial(data) {
   return (data.inbounds || []).reduce((m, i) => Math.max(m, parseNum(i.serialNo)), 0) + 1;
 }
 
-export function inboundFields() {
+/** السنوات المستخدمة في المنظومة — لتظهر في قائمة السنة. */
+export function systemYears(data = {}) {
+  return [
+    ...(data.inbounds || []).map((i) => i.year),
+    ...(data.outbounds || []).map((o) => o.year),
+    ...(data.subsidyCerts || []).map((c) => c.certYear)
+  ];
+}
+
+export function inboundFields(data = {}) {
+  const years = yearOptions(systemYears(data));
   return [
     { name: 'serialNo', label: 'م (المسلسل)', type: 'number', help: 'يُترك فارغًا ليُسند تلقائيًا' },
     { name: 'certNo', label: 'رقم الافراج', required: true },
-    { name: 'year', label: 'السنة', type: 'number', required: true },
+    { name: 'year', label: 'السنة', type: 'select', required: true, options: years, allowBlank: true, blankLabel: 'اختر السنة' },
     { name: 'releaseDate', label: 'تاريخ الافراج', type: 'date', required: true },
     { name: 'factoryArrival', label: 'وصول المصنع', type: 'date' },
     { name: 'supplierName', label: 'أسم المورد', required: true },
@@ -51,11 +61,10 @@ export function inboundFields() {
     { name: 'invoiceDate', label: 'تاريخ الفاتورة', type: 'date' },
     { name: 'importerName', label: 'المستورد' },
     { name: 'bl', label: 'رقم بوليصة الشحن' },
-    { name: 'port', label: 'ميناء الوصول / المنفذ' },
+    { name: 'port', label: 'ميناء الوصول / المنفذ', type: 'combo', options: PORTS, placeholder: 'اختر من القائمة أو اكتب الميناء' },
     { name: 'arrivalDate', label: 'تاريخ الوصول للميناء', type: 'date' },
-    { name: 'shipmentType', label: 'نوع الشحن' },
-    { name: 'declaration', label: 'رقم البيان الجمركي' },
-    { name: 'shippingPort', label: 'ميناء الشحن' },
+    { name: 'shipmentType', label: 'نوع الشحن', type: 'select', options: INBOUND_SHIPMENT_TYPES, allowBlank: true, blankLabel: 'اختر نوع الشحن' },
+    { name: 'shippingPort', label: 'ميناء الشحن', type: 'combo', options: PORTS, placeholder: 'اختر من القائمة أو اكتب الميناء' },
     { name: 'shippingDate', label: 'تاريخ الشحن', type: 'date' },
     { name: 'materialName', label: 'نوع الخامة', required: true },
     { name: 'productType', label: 'نوع المنتج', required: true },
@@ -77,6 +86,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   const data = ctx.data;
   const initial = {
     serialNo: nextSerial(data),
+    year: String(new Date().getFullYear()),
     guaranteeExpiry: addMonthsISO(todayISO(), TEMP_MONTHS),
     guaranteeType: GUARANTEE_TYPES[0],
     ...values
@@ -85,8 +95,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   const autofillFields = Object.keys(inboundFromShipment({}));
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
-    fields: [{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields().map((field) => ({ ...field,
-      ...(field.name === 'customsOffice' && values.customsOffice ? { options: [...new Set([...field.options, values.customsOffice])] } : {}),
+    fields: [{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields(data).map((field) => ({ ...field,
+      ...(field.options && values[field.name] && !field.options.includes(values[field.name]) ? { options: [values[field.name], ...field.options] } : {}),
       required: field.required && (!values.id || (values[field.name] !== '' && values[field.name] != null))
     }))],
     values: initial,
@@ -128,6 +138,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       }
       const payload = {
         ...vals,
+        year: parseNum(vals.year) || vals.year,
         durationMonths: TEMP_MONTHS,
         shipmentId: current?.shipmentId || forAcid?.id || values.shipmentId || '',
         acidAutofill: autofill?.snapshot() || {},
@@ -438,7 +449,6 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>ميناء الوصول / المنفذ</dt><dd>${dash(inb.port)}</dd></div>
             <div><dt>تاريخ الوصول للميناء</dt><dd>${esc(fmtDate(inb.arrivalDate))}</dd></div>
             <div><dt>نوع الشحن</dt><dd>${dash(inb.shipmentType)}</dd></div>
-            <div><dt>رقم البيان الجمركي</dt><dd>${dash(inb.declaration)}</dd></div>
             <div><dt>ميناء الشحن</dt><dd>${dash(inb.shippingPort)}</dd></div>
             <div><dt>تاريخ الشحن</dt><dd>${esc(fmtDate(inb.shippingDate))}</dd></div>
             <div><dt>نوع الخامة</dt><dd>${dash(inb.materialName)}</dd></div>
