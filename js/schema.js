@@ -6,11 +6,11 @@
 export const APP = {
   name: 'منظومة قسم التخليص الجمركي',
   subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
-  version: '3.2.0',
+  version: '3.3.0',
   schemaVersion: 3,
   storageKey: 'mazag_customs_dept_v3',
-  defaultOrg: 'شركة الأمل الشريف للبلاستيك',
-  defaultDept: 'قسم التخليص الجمركي - دعم الصادرات'
+  defaultOrg: '',
+  defaultDept: ''
 };
 
 /** مفاتيح النسخ القديمة — تُقرأ تلقائيًا عند أول تشغيل إن وُجدت. */

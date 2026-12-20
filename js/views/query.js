@@ -7,7 +7,7 @@ import {
   certSupportTotal, collectedNetForCert, inboundStats, collectionBreakdown, costTotals
 } from '../calc.js';
 import { SUBSIDY_STATUS, SHIPMENT_STATUS, COLLECTION_METHODS, CUSTODY_STATUS } from '../schema.js';
-import { icon, esc, pill, dash, dataTable, exportXLSX, printHTML, searchMatch, debounce } from '../ui.js';
+import { icon, esc, pill, dash, dataTable, exportXLSX, printHTML, searchMatch, debounce, letterhead, docFooter } from '../ui.js';
 
 const state = { scope: 'certs', year: '', status: '', q: '' };
 
@@ -424,16 +424,7 @@ function queryDocument(scope, rows, data, totals) {
   const cls = cols.length >= 10 ? ' compact' : '';
   return `
     <div class="print-doc">
-      <header class="print-head">
-        <div>
-          <h1>${esc(settings.org || '')}</h1>
-          <p>${esc(settings.dept || '')}</p>
-        </div>
-        <div class="print-meta">
-          <div>نتيجة استعلام ${esc(scopeLabel(scope))}</div>
-          <div>${esc(filters)}</div>
-        </div>
-      </header>
+      ${letterhead(settings, [`نتيجة استعلام ${scopeLabel(scope)}`, filters])}
       <table class="data${cls}">
         <thead><tr>${cols.map((c) => `<th class="${c.num ? 'num' : ''}">${esc(c.label)}</th>`).join('')}</tr></thead>
         <tbody>
@@ -448,10 +439,7 @@ function queryDocument(scope, rows, data, totals) {
           ${totals.map((t) => `<tr><th style="text-align:start">${esc(t.label)}</th><td class="num">${t.qty ? fmtQty(t.value) : fmtNum(t.value)}</td></tr>`).join('')}
         </tbody>
       </table>
-      <footer class="print-foot">
-        <span>${esc(settings.org || '')}</span>
-        <span>${esc(settings.dept || '')}</span>
-      </footer>
+      ${docFooter(settings)}
     </div>`;
 }
 

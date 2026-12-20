@@ -6,7 +6,7 @@ import {
   certSupportTotal, collectedNetForCert, overview, addMonthsISO, collectionBreakdown, daysUntil
 } from '../calc.js';
 import { GUARANTEE_LABELS } from '../schema.js';
-import { icon, esc, printHTML, exportXLSX, toast } from '../ui.js';
+import { icon, esc, printHTML, exportXLSX, toast, letterhead, docFooter } from '../ui.js';
 
 const REPORTS = [
   { id: 'certs_single_line', label: 'تقرير سجل الشهادات الجمركية الإجمالي' },
@@ -43,6 +43,7 @@ export function buildReport(type, data, opts = {}) {
   const base = {
     org: opts.org || '',
     dept: opts.dept || '',
+    settings: opts.settings || {},
     year: year || 'كل السنوات',
     date: fmtDate(new Date().toISOString().slice(0, 10))
   };
@@ -424,15 +425,9 @@ export function buildReport(type, data, opts = {}) {
       </table>`;
 
     const body = `
-      <div style="border-bottom:2px solid #12395c;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
-        <div>
-          <h3 style="font-size:17px;font-weight:700;color:#12395c;margin-bottom:3px">التقرير الشامل لدعم الصادرات${year ? ` — سنة ${esc(year)}` : ' — كل السنوات'}</h3>
-          <p style="font-size:11px;color:#475569">${esc(base.org)} — ${esc(base.dept)}</p>
-        </div>
-        <div style="font-size:11px;color:#334155;text-align:start">
-          <div>تاريخ إصدار التقرير: <b>${esc(base.date)}</b></div>
-          <div>إجمالي الكميات المصدرة: <b>${fmtQty(totalTon)} طن</b></div>
-        </div>
+      <div style="font-size:11px;color:#334155;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+        <div>إجمالي الكميات المصدرة: <b>${fmtQty(totalTon)} طن</b></div>
+        <div>تاريخ إصدار التقرير: <b>${esc(base.date)}</b></div>
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
@@ -571,26 +566,15 @@ function reportTable(report) {
 }
 
 export function reportDocument(report) {
+  const head = letterhead(report.settings, [report.title, `السنة: ${report.year} — تاريخ الطباعة: ${report.date}`]);
   if (report.customBody) {
-    return `<div class="print-doc">${report.customBody}</div>`;
+    return `<div class="print-doc">${head}${report.customBody}${docFooter(report.settings)}</div>`;
   }
   return `
     <div class="print-doc">
-      <header class="print-head">
-        <div>
-          <h1>${esc(report.org || '')}</h1>
-          <p>${esc(report.dept || '')}</p>
-        </div>
-        <div class="print-meta">
-          <div>${esc(report.title)}</div>
-          <div>السنة: ${esc(report.year)} — تاريخ الطباعة: ${esc(report.date)}</div>
-        </div>
-      </header>
+      ${head}
       ${reportTable(report)}
-      <footer class="print-foot">
-        <span>${esc(report.org || '')}</span>
-        <span>${esc(report.dept || '')}</span>
-      </footer>
+      ${docFooter(report.settings)}
     </div>`;
 }
 
@@ -605,7 +589,7 @@ export default {
 
   onAction(action, btn, ctx) {
     const data = ctx.data;
-    const report = buildReport(state.type, data, { year: state.year, org: data.settings.org, dept: data.settings.dept });
+    const report = buildReport(state.type, data, { year: state.year, org: data.settings.org, dept: data.settings.dept, settings: data.settings });
     if (action === 'print') {
       if (!report.rows.length && !report.customBody) {
         toast('لا توجد بيانات في هذا التقرير', 'err');
@@ -631,7 +615,7 @@ export default {
       ...(data.shipments || []).map((s) => yearOf(s.eta))
     ].filter(Boolean))].sort();
 
-    const report = buildReport(state.type, data, { year: state.year, org: data.settings.org, dept: data.settings.dept });
+    const report = buildReport(state.type, data, { year: state.year, org: data.settings.org, dept: data.settings.dept, settings: data.settings });
 
     root.innerHTML = `
       <div class="card no-print">

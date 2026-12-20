@@ -6,8 +6,9 @@ import { getSyncConfig, saveSyncConfig, maskToken } from '../sync.js';
 import { detectLegacy, legacyToState, readLegacyFromBrowser } from '../store.js';
 import { recalcFIFO, fmtNum } from '../calc.js';
 import {
-  icon, esc, toast, downloadBlob, readJSONFile, confirmAction, openModal, exportXLSX
+  icon, esc, toast, downloadBlob, readJSONFile, confirmAction, openModal, exportXLSX, readLogoFile
 } from '../ui.js';
+import { hasDemo, clearDemo } from '../onboarding.js';
 
 const state = { busy: false };
 
@@ -98,11 +99,29 @@ export default {
     root.innerHTML = `
       <div class="grid two">
         <div class="card">
-          <div class="card-head"><h2>بيانات الجهة (تظهر في التقارير)</h2></div>
+          <div class="card-head"><h2>بيانات الشركة (تظهر في المطبوعات)</h2></div>
           <div class="card-body">
             <div class="form-grid">
-              <div class="field"><label>اسم الشركة / المنشأة</label><input id="set-org" value="${esc(s.org || '')}"></div>
+              <div class="field req"><label>اسم الشركة / المنشأة</label><input id="set-org" value="${esc(s.org || '')}" placeholder="اسم الشركة كما يظهر في الأوراق"></div>
               <div class="field"><label>الإدارة / القسم</label><input id="set-dept" value="${esc(s.dept || '')}"></div>
+              <div class="field" style="grid-column:1/-1"><label>العنوان</label><input id="set-address" value="${esc(s.address || '')}" placeholder="المدينة — الشارع — رقم المبنى"></div>
+              <div class="field"><label>التليفون</label><input id="set-phone" value="${esc(s.phone || '')}"></div>
+              <div class="field"><label>الإيميل</label><input id="set-email" value="${esc(s.email || '')}"></div>
+              <div class="field"><label>الموقع الإلكتروني</label><input id="set-site" value="${esc(s.website || '')}"></div>
+              <div class="field"><label>السجل التجاري</label><input id="set-cr" value="${esc(s.crNo || '')}"></div>
+              <div class="field"><label>رقم التسجيل الضريبي</label><input id="set-tax" value="${esc(s.taxNo || '')}"></div>
+            </div>
+            <div class="section-title" style="margin-top:14px">لوجو الشركة</div>
+            <div class="logo-row">
+              <div class="logo-preview" id="logo-preview">${s.logo ? `<img src="${esc(s.logo)}" alt="لوجو الشركة">` : '<span class="muted small">لا يوجد لوجو</span>'}</div>
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <label class="btn btn-ghost btn-sm" for="logo-file">${icon('upload', 16)} اختيار لوجو</label>
+                <input id="logo-file" type="file" accept="image/*" hidden>
+                <button class="btn btn-ghost btn-sm" id="logo-remove" ${s.logo ? '' : 'disabled'}>${icon('trash', 16)} إزالة اللوجو</button>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="form-grid">
               <div class="field"><label>اسم المعد / المسئول</label><input id="set-by" value="${esc(s.preparedBy || '')}"></div>
               <div class="field"><label>المسمى الوظيفي</label><input id="set-role" value="${esc(s.preparedRole || '')}"></div>
               <div class="field"><label>العملة الافتراضية</label>
@@ -198,18 +217,52 @@ export default {
         <div class="card-body">
           <button class="btn btn-danger btn-sm" id="btn-clear">${icon('trash', 16)} تصفير كل البيانات</button>
           <p class="small muted" style="margin-top:8px">سيتم حذف كل السجلات من هذا الجهاز. نزّل نسخة احتياطية أولًا.</p>
+          ${hasDemo(data) ? `<div class="divider"></div>
+          <button class="btn btn-ghost btn-sm" id="btn-demo-clear">${icon('trash', 16)} مسح البيانات التجريبية</button>
+          <p class="small muted" style="margin-top:8px">هيحذف السجلات الموسومة كتجريبية بس. سجلاتك الحقيقية مش هتتأثر.</p>` : ''}
         </div>
       </div>
     `;
 
+    let pendingLogo = s.logo || '';
+    const preview = root.querySelector('#logo-preview');
+    const removeBtn = root.querySelector('#logo-remove');
+    const paintLogo = () => {
+      preview.innerHTML = pendingLogo ? `<img src="${esc(pendingLogo)}" alt="لوجو الشركة">` : '<span class="muted small">لا يوجد لوجو</span>';
+      if (removeBtn) removeBtn.disabled = !pendingLogo;
+    };
+    root.querySelector('#logo-file').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        pendingLogo = await readLogoFile(file);
+        paintLogo();
+        toast('اللوجو جاهز، اضغط حفظ الإعدادات', 'ok');
+      } catch (err) {
+        toast(err && err.message ? err.message : 'تعذر قراءة صورة اللوجو', 'err');
+      }
+      e.target.value = '';
+    });
+    if (removeBtn) removeBtn.addEventListener('click', () => { pendingLogo = ''; paintLogo(); });
+
     root.querySelector('#set-save').addEventListener('click', async () => {
+      const org = root.querySelector('#set-org').value.trim();
+      if (!org) { toast('اسم الشركة مطلوب، لأنه اللي بيظهر في المطبوعات', 'err'); return; }
       await ctx.store.setSettings({
-        org: root.querySelector('#set-org').value.trim(),
+        org,
         dept: root.querySelector('#set-dept').value.trim(),
+        address: root.querySelector('#set-address').value.trim(),
+        phone: root.querySelector('#set-phone').value.trim(),
+        email: root.querySelector('#set-email').value.trim(),
+        website: root.querySelector('#set-site').value.trim(),
+        crNo: root.querySelector('#set-cr').value.trim(),
+        taxNo: root.querySelector('#set-tax').value.trim(),
+        logo: pendingLogo,
         preparedBy: root.querySelector('#set-by').value.trim(),
         preparedRole: root.querySelector('#set-role').value.trim(),
         defaultCurrency: root.querySelector('#set-cur').value,
-        defaultVat: Number(root.querySelector('#set-vat').value) || 0
+        defaultVat: Number(root.querySelector('#set-vat').value) || 0,
+        onboarded: true
       });
       toast('تم حفظ الإعدادات', 'ok');
       ctx.refresh();
@@ -366,6 +419,20 @@ export default {
       if (!ok) return;
       await ctx.store.clearAll();
       toast('تم تصفير البيانات', 'ok');
+      ctx.refresh();
+    });
+
+    const demoBtn = root.querySelector('#btn-demo-clear');
+    if (demoBtn) demoBtn.addEventListener('click', async () => {
+      const ok = await confirmAction({
+        title: 'مسح البيانات التجريبية',
+        message: 'هيتم حذف السجلات التجريبية فقط من كل الشاشات، وبعدها تتساب التسويات على سجلاتك الحقيقية. هل تريد المتابعة؟',
+        confirmLabel: 'مسح التجريبي',
+        danger: true
+      });
+      if (!ok) return;
+      const removed = await clearDemo(ctx.store);
+      toast(removed ? `تم حذف ${removed} سجل تجريبي` : 'لا توجد سجلات تجريبية', 'ok');
       ctx.refresh();
     });
   }

@@ -5,6 +5,7 @@ import { openStore } from './store.js';
 import { GitHubSync } from './sync.js';
 import { APP } from './schema.js';
 import { icon, esc, toast } from './ui.js';
+import { needsSetup, openSetupWizard } from './onboarding.js';
 import { certificateCollection, scanCertificate } from './certificate-qr.js';
 import dashboard from './views/dashboard.js';
 import shipments from './views/shipments.js';
@@ -177,7 +178,7 @@ function renderShell() {
     ? view.subtitle(current.params, store.state)
     : (view.subtitle || '');
   renderActions(view);
-  const org = store.state.settings.org || APP.defaultOrg;
+  const org = store.state.settings.org || APP.defaultOrg || 'لم تُضبط بيانات الشركة';
   document.getElementById('brand-org').textContent = org;
   document.getElementById('storage-note').textContent = store.adapter.describe();
   renderNav();
@@ -328,6 +329,9 @@ async function boot() {
   instrumentStore(store, sync);
   bindShell();
   render();
+  if (needsSetup(store.state)) {
+    openSetupWizard({ store, onDone: () => render() });
+  }
   if (sync.configured) sync.startAuto();
   if (store.saveError) toast(store.saveError, 'err');
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

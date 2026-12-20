@@ -12,7 +12,7 @@ import {
 import {
   icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce, importModal,
   openModal, fieldsHTML, readForm, openDocsManager, docsBadges, openDoc, printHTML,
-  downloadTemplate, bindBulk, yearOptions, invalidDateField
+  downloadTemplate, bindBulk, yearOptions, invalidDateField, letterhead, docFooter
 } from '../ui.js';
 import { systemYears } from './inbounds.js';
 import { bindLabelButton, bulkLabels, qrLabelButton } from '../certificate-qr.js';
@@ -356,16 +356,7 @@ export function certSettlementDocument(cert, data) {
 
   return `
     <div class="print-doc settlement-sheet">
-      <header class="print-head">
-        <div>
-          <h1>${esc(settings.org || '')}</h1>
-          <p>${esc(settings.dept || '')}</p>
-        </div>
-        <div class="print-meta">
-          <div>إقرار تسوية ومطالبة دعم صادرات</div>
-          <div>الشهادة: ${esc(cert.certNo || '')} — تاريخ الطباعة: ${esc(fmtDate(todayISO()))}</div>
-        </div>
-      </header>
+      ${letterhead(settings, ['إقرار تسوية ومطالبة دعم صادرات', `الشهادة: ${cert.certNo || ''} — تاريخ الطباعة: ${fmtDate(todayISO())}`])}
 
       <div class="settle-meta">
         <div><span>رقم التسلسل الداخلي</span><b>${esc(cert.fileNo || '—')}</b></div>
@@ -433,6 +424,7 @@ export function certSettlementDocument(cert, data) {
         <div>المراجع: ....................</div>
         <div>مدير الإدارة: ....................</div>
       </div>
+      ${docFooter(settings)}
     </div>`;
 }
 

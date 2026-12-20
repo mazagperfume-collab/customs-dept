@@ -134,7 +134,7 @@ export function toast(message, kind = '') {
 
 /* -------------------------------- النوافذ -------------------------------- */
 
-export function openModal({ title, body, footer = '', wide = false, onClose = null, enterSubmit = '[data-submit], [data-save]' }) {
+export function openModal({ title, body, footer = '', wide = false, onClose = null, enterSubmit = '[data-submit], [data-save]', dismissible = true }) {
   const root = document.getElementById('modal-root');
   const scrim = document.createElement('div');
   scrim.className = 'modal-scrim';
@@ -142,7 +142,7 @@ export function openModal({ title, body, footer = '', wide = false, onClose = nu
     <div class="modal" role="dialog" aria-modal="true" ${wide ? 'style="width:min(880px,100%)"' : ''}>
       <div class="modal-head">
         <h3>${esc(title)}</h3>
-        <button class="icon-btn" data-close aria-label="إغلاق">${icon('close')}</button>
+        ${dismissible ? `<button class="icon-btn" data-close aria-label="إغلاق">${icon('close')}</button>` : ''}
       </div>
       <div class="modal-body">${body}</div>
       ${footer ? `<div class="modal-foot">${footer}</div>` : ''}
@@ -157,9 +157,11 @@ export function openModal({ title, body, footer = '', wide = false, onClose = nu
     if (onClose) onClose();
   };
   scrim.addEventListener('click', (e) => {
+    if (!dismissible) return;
     if (e.target === scrim || e.target.closest('[data-close]')) close();
   });
   const onKey = (e) => {
+    if (!dismissible) return;
     if (e.key === 'Escape' && root.lastElementChild === scrim) close();
   };
   document.addEventListener('keydown', onKey);
@@ -489,6 +491,70 @@ export function bindRowClicks(container, rows, onRow) {
 
 export function pill(text, kind = '') {
   return `<span class="pill ${kind}">${esc(text)}</span>`;
+}
+
+/* -------------------------------- المطبوعات ------------------------------- */
+
+/** ترويسة موحّدة لكل المطبوعات: لوجو واسم الشركة وبيانات الاتصال والبيانات القانونية. */
+export function letterhead(settings = {}, meta = []) {
+  const s = settings || {};
+  const contact = [s.address, s.phone, s.email, s.website]
+    .map((v) => String(v || '').trim()).filter(Boolean).join(' — ');
+  const legal = [
+    s.crNo ? `س.ت: ${s.crNo}` : '',
+    s.taxNo ? `ض.ر: ${s.taxNo}` : ''
+  ].filter(Boolean).join(' — ');
+  const lines = (Array.isArray(meta) ? meta : [meta]).map((v) => String(v || '').trim()).filter(Boolean);
+  return `<header class="print-head">
+    <div class="print-brand">
+      ${s.logo ? `<img class="print-logo" src="${esc(s.logo)}" alt="">` : ''}
+      <div>
+        <h1>${esc(s.org || '')}</h1>
+        ${s.dept ? `<p>${esc(s.dept)}</p>` : ''}
+        ${contact ? `<p class="print-contact">${esc(contact)}</p>` : ''}
+        ${legal ? `<p class="print-legal">${esc(legal)}</p>` : ''}
+      </div>
+    </div>
+    ${lines.length ? `<div class="print-meta">${lines.map((line) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
+  </header>`;
+}
+
+/** تذييل موحّد للمطبوعات. */
+export function docFooter(settings = {}) {
+  const s = settings || {};
+  const contact = [s.phone, s.email, s.website]
+    .map((v) => String(v || '').trim()).filter(Boolean).join(' — ');
+  const left = [s.org, s.dept].map((v) => String(v || '').trim()).filter(Boolean).join(' — ');
+  return `<footer class="print-foot">
+    <span>${esc(left)}</span>
+    <span>${esc(contact || s.address || '')}</span>
+  </footer>`;
+}
+
+/** يقرأ صورة اللوجو ويصغّرها قبل الحفظ حتى لا تتضخم البيانات. */
+export function readLogoFile(file, maxWidth = 420) {
+  return new Promise((resolve, reject) => {
+    if (!file) { reject(new Error('لم يتم اختيار ملف.')); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة الملف.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('الملف ليس صورة صالحة.'));
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / (img.width || maxWidth));
+        const w = Math.max(1, Math.round((img.width || maxWidth) * scale));
+        const h = Math.max(1, Math.round((img.height || maxWidth) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        resolve(canvas.toDataURL(type, 0.9));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 /* -------------------------------- التصدير -------------------------------- */
