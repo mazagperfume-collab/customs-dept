@@ -187,6 +187,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   };
   let autofill;
   let fxRef = null;
+  let amanahManual = Boolean(values.amanahManual);
   const autofillFields = Object.keys(inboundFromShipment({}));
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
@@ -208,7 +209,6 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const fieldNum = (id) => parseNum((modal.root.querySelector(`#${id}`) || {}).value);
       const fieldVal = (id) => String((modal.root.querySelector(`#${id}`) || {}).value || '').trim();
       const amanahEl = modal.root.querySelector('#f_amanah');
-      let amanahManual = Boolean(values.amanahManual);
       let settingAmanah = false;
       const paintFees = () => {
         const f = invoiceFees({
