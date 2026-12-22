@@ -7,7 +7,7 @@ const FIELD_NAMES = {
   brokerOffice:'مكتب التخليص', brokerDocsDate:'استلام المكتب للمستندات', bankDocsDate:'استلام المستندات من البنك',
   invoiceValueForeign:'قيمة الفاتورة بالعملة', currency:'العملة', exchangeRate:'سعر التحويل',
   invoiceValueEGP:'قيمة الفاتورة بالمصري', hsId:'البند الجمركي', hsCode:'رقم البند الجمركي', dutyRate:'ضريبة الوارد %', vatRate:'القيمة المضافة %',
-  devRate:'رسم التنمية %', atpRate:'ضريبة أ.ت.ص %', atpAmount:'ضريبة أ.ت.ص', otherFees:'رسوم أخرى', dumpRate:'رسم إغراق %', dumpPerTon:'رسم إغراق ج.م/طن', dumpAmount:'قيمة رسم الإغراق',
+  devRate:'رسم التنمية %', atpRate:'ضريبة أ.ت.ص %', atpAmount:'ضريبة أ.ت.ص', otherFees:'رسوم أخرى', flatFees:'الرسوم القطعية', amanah:'الأمانة', dumpRate:'رسم إغراق %', dumpPerTon:'رسم إغراق ج.م/طن', dumpAmount:'قيمة رسم الإغراق',
   dischargeCostForeign:'مصاريف التفريغ بالعملة', dischargeCurrency:'عملة مصاريف التفريغ', dischargeRate:'سعر تحويل التفريغ', dischargeCostEGP:'مصاريف التفريغ بالمصري', dutyAmount:'ضريبة الوارد', vatAmount:'القيمة المضافة',
   devAmount:'رسم التنمية', feesTotal:'إجمالي الرسوم',
   guaranteeType:'نوع الضمان', bankName:'البنك', guaranteeDate:'تاريخ الضمان', guaranteeExpiry:'انتهاء الضمان',
