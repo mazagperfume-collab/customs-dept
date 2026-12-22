@@ -839,7 +839,7 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>الرسوم القطعية</dt><dd>${fmtEGP(fees.flat)}</dd></div>
             ${(String(inb.releaseType || '') === 'سماح مؤقت' || fees.amanah)
               ? `<div><dt>الأمانة</dt><dd>${fmtEGP(fees.amanah)}${fees.amanah && !inb.amanahManual ? ' <span class="muted small">(وارد + قيمة مضافة + إغراق)</span>' : ''}</dd></div>
-            <div><dt>صافي الرسوم القطعية بعد خصم الأمانة</dt><dd>${fmtEGP(fees.flat - fees.amanah)}</dd></div>`
+            ${fees.flat > 0 && fees.amanah > 0 ? `<div><dt>صافي الرسوم القطعية بعد خصم الأمانة</dt><dd>${fmtEGP(fees.flat - fees.amanah)}</dd></div>` : ''}`
               : ''}
             <div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>
             ${bandAgreements ? `<div><dt>اتفاقيات تفضيلية</dt><dd>${esc(bandAgreements)}</dd></div>` : ''}
