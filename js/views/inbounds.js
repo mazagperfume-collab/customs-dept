@@ -15,6 +15,7 @@ import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../
 import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
 import { bindCertificateRate } from '../exchange-rate.js';
 import { acidNumber, chooseCertificateShipment, clearShipmentLink, findAcidShipments, shipmentLinkCard } from './shipment-links.js';
+import { agreementsSummary, dumpLabel, formatHsCode, hsCodeDigits, hsExempt } from './hs.js';
 
 import { inboundChanges, SETTLEMENT_FIELDS } from '../inbound-audit.js';
 
@@ -58,7 +59,7 @@ export const TEMP_REQUIRED = [
   { key: 'guaranteeType', label: 'نوع الضمان' }
 ];
 
-/** تفصيل رسوم الشحنة على قيمة الفاتورة: ضريبة وارد + قيمة مضافة + رسم تنمية + رسوم أخرى. */
+/** تفصيل رسوم الشحنة على قيمة الفاتورة: ضريبة وارد + قيمة مضافة + رسم تنمية + رسوم أخرى + رسم إغراق. */
 export function invoiceFees(row = {}) {
   const round = (n) => Math.round(n * 100) / 100;
   const foreign = parseNum(row.invoiceValueForeign);
@@ -68,7 +69,10 @@ export function invoiceFees(row = {}) {
   const vat = round((egp + duty) * (parseNum(row.vatRate) / 100));
   const dev = round(egp * (parseNum(row.devRate) / 100));
   const other = parseNum(row.otherFees);
-  return { foreign, rate, egp, duty, vat, dev, other, total: round(duty + vat + dev + other) };
+  const dumpRate = parseNum(row.dumpRate);
+  const dumpPerTon = parseNum(row.dumpPerTon);
+  const dump = round(dumpRate > 0 ? egp * (dumpRate / 100) : dumpPerTon > 0 ? dumpPerTon * parseNum(row.qty) : 0);
+  return { foreign, rate, egp, duty, vat, dev, other, dump, dumpRate, dumpPerTon, total: round(duty + vat + dev + other + dump) };
 }
 
 /** أسماء مكاتب التخليص المعروفة: المحفوظة في الإعدادات + المستخدمة في الشهادات والشحنات. */
@@ -88,7 +92,7 @@ export function clearingOffices(data = {}) {
 
 export function inboundFields(data = {}) {
   const years = yearOptions(systemYears(data));
-  const hsOptions = (data.hs || []).map((h) => ({ value: h.id, label: `${h.desc || h.code || 'بند'} — ${h.num || h.code || ''}` }));
+  const hsCodeOptions = (data.hs || []).map((h) => h.num || h.code).filter(Boolean);
   const officeOptions = (data.offices || [])
     .slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar'))
     .map((o) => ({ value: o.id, label: o.name }));
@@ -109,11 +113,13 @@ export function inboundFields(data = {}) {
     { name: 'invoiceValueForeign', label: 'قيمة الفاتورة بالعملة', type: 'number', step: '0.01' },
     { name: 'currency', label: 'العملة', type: 'select', options: CURRENCIES },
     { name: 'exchangeRate', label: 'سعر التحويل (ج.م لكل وحدة)', type: 'number', step: '0.0001' },
-    { name: 'hsId', label: 'البند الجمركي', type: 'select', options: hsOptions, allowBlank: true, blankLabel: 'اختر البند الجمركي', help: 'النِسَب بتتقرأ من قاعدة البنود الجمركية، وتقدر تعدلها هنا.' },
+    { name: 'hsCode', label: 'البند الجمركي', type: 'combo', options: hsCodeOptions, placeholder: '3904.10.00.00', help: 'اختار بند من المكتبة أو اكتب رقم البند بالعشرة أرقام. النِسَب والاتفاقيات بتتقرأ من المكتبة، وتقدر تعدلها هنا.' },
     { name: 'dutyRate', label: 'ضريبة الوارد %', type: 'number', step: '0.01' },
     { name: 'vatRate', label: 'القيمة المضافة %', type: 'number', step: '0.01' },
     { name: 'devRate', label: 'رسم التنمية %', type: 'number', step: '0.01' },
     { name: 'otherFees', label: 'رسوم أخرى (ج.م)', type: 'number', step: '0.01' },
+    { name: 'dumpRate', label: 'رسم إغراق %', type: 'number', step: '0.01', help: 'بيتقرأ من البند لو مسجل عليه، وتقدر تعدله. سيبه فاضي لو مفيش.' },
+    { name: 'dumpPerTon', label: 'رسم إغراق (ج.م / طن)', type: 'number', step: '0.01' },
     { name: 'importerName', label: 'المستورد' },
     { name: 'bl', label: 'رقم بوليصة الشحن' },
     { name: 'port', label: 'ميناء الوصول / المنفذ', type: 'select', options: PORTS.filter((p) => p !== 'أخرى'), allowBlank: true, blankLabel: 'اختر الميناء' },
@@ -156,6 +162,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
     exchangeRate: values.exchangeRate || '',
     guaranteeExpiry: addMonthsISO(todayISO(), TEMP_MONTHS),
     guaranteeType: GUARANTEE_TYPES[0],
+    hsCode: values.hsCode || (values.hsId ? (((data.hs || []).find((h) => h.id === values.hsId) || {}).num || '') : ''),
     ...values
   };
   let autofill;
@@ -184,44 +191,101 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         const f = invoiceFees({
           invoiceValueForeign: fieldNum('f_invoiceValueForeign'), exchangeRate: fieldNum('f_exchangeRate'),
           dutyRate: fieldNum('f_dutyRate'), vatRate: fieldNum('f_vatRate'),
-          devRate: fieldNum('f_devRate'), otherFees: fieldNum('f_otherFees')
+          devRate: fieldNum('f_devRate'), otherFees: fieldNum('f_otherFees'),
+          dumpRate: fieldNum('f_dumpRate'), dumpPerTon: fieldNum('f_dumpPerTon'), qty: fieldNum('f_qty')
         });
         if (!f.egp && !f.total) {
           feePanel.innerHTML = `${icon('money', 16)}<div class="small muted">اكتب قيمة الفاتورة وسعر التحويل لعرض تفصيل الرسوم.</div>`;
           return;
         }
+        const exemptDuty = fieldNum('f_dutyRate') === 0 && fieldVal('f_dutyRate') !== '';
         feePanel.innerHTML = `${icon('money', 16)}<div>
           <div class="small" style="display:flex;gap:14px;flex-wrap:wrap">
             <span>قيمة الفاتورة: <b>${fmtNum(f.foreign)} ${esc(fieldVal('f_currency'))}</b></span>
             <span>بالمصري: <b>${fmtEGP(f.egp)}</b></span>
           </div>
           <div class="small" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px">
-            <span>ضريبة وارد: <b>${fmtEGP(f.duty)}</b></span>
+            <span>ضريبة وارد: <b>${exemptDuty ? 'معفى' : fmtEGP(f.duty)}</b></span>
             <span>قيمة مضافة: <b>${fmtEGP(f.vat)}</b></span>
             <span>رسم تنمية: <b>${fmtEGP(f.dev)}</b></span>
             <span>رسوم أخرى: <b>${fmtEGP(f.other)}</b></span>
+            ${f.dump ? `<span>رسم إغراق: <b>${fmtEGP(f.dump)}</b></span>` : ''}
             <span>إجمالي الرسوم: <b>${fmtEGP(f.total)}</b></span>
           </div>
         </div>`;
       };
-      const hsSelect = modal.root.querySelector('#f_hsId');
-      if (hsSelect) {
-        hsSelect.addEventListener('change', () => {
-          const item = (data.hs || []).find((h) => h.id === hsSelect.value);
-          if (item) {
-            const put = (id, v) => {
-              const el = modal.root.querySelector(`#${id}`);
-              if (!el) return;
-              el.value = v === '' || v === null || v === undefined ? '' : String(parseNum(v));
-              el.dispatchEvent(new Event('input', { bubbles: true }));
-            };
-            put('f_dutyRate', item.duty);
-            put('f_vatRate', item.vat);
+      const hsInput = modal.root.querySelector('#f_hsCode');
+      const hsHint = document.createElement('div');
+      hsHint.className = 'small muted';
+      hsHint.style.marginTop = '4px';
+      const findBand = () => {
+        const digits = hsCodeDigits(hsInput ? hsInput.value : '');
+        if (!digits) return null;
+        return (ctx.store.state.hs || []).find((h) => hsCodeDigits(h.num) === digits || hsCodeDigits(h.code) === digits) || null;
+      };
+      const paintBand = () => {
+        if (!hsInput) return;
+        const digits = hsCodeDigits(hsInput.value);
+        const band = findBand();
+        if (!digits) { hsHint.innerHTML = ''; return; }
+        if (!band) {
+          hsHint.innerHTML = digits.length >= 6
+            ? 'البند ده مش في المكتبة. <button type="button" class="btn btn-ghost btn-sm" data-save-band>حفظ البند في المكتبة</button>'
+            : 'اكتب البند بالعشرة أرقام أو اختار من القائمة.';
+          return;
+        }
+        const bits = [`<b>${esc(band.desc || band.code || '')}</b>`];
+        if (hsExempt(band)) bits.push(pill('معفى', 'ok'));
+        const agr = agreementsSummary(band);
+        if (agr) bits.push(`اتفاقيات: ${esc(agr)}`);
+        const dump = dumpLabel(band);
+        if (dump) bits.push(`إغراق: ${esc(dump)}`);
+        hsHint.innerHTML = bits.join(' — ');
+      };
+      const applyBand = () => {
+        const band = findBand();
+        if (!band) return;
+        const put = (id, v) => {
+          const el = modal.root.querySelector(`#${id}`);
+          if (!el) return;
+          el.value = v === '' || v === null || v === undefined ? '' : String(parseNum(v));
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        put('f_dutyRate', band.duty);
+        put('f_vatRate', band.vat);
+        put('f_dumpRate', band.dumpRate);
+        put('f_dumpPerTon', band.dumpPerTon);
+      };
+      if (hsInput) {
+        hsInput.after(hsHint);
+        hsInput.addEventListener('input', () => { applyBand(); paintBand(); });
+        hsInput.addEventListener('change', () => { applyBand(); paintBand(); });
+        hsHint.addEventListener('click', async (e) => {
+          const btn = e.target.closest('[data-save-band]');
+          if (!btn) return;
+          const digits = hsCodeDigits(hsInput.value);
+          if (digits.length < 6) return;
+          btn.disabled = true;
+          try {
+            await ctx.store.insert('hs', {
+              code: digits,
+              desc: `بند جمركي ${formatHsCode(digits)}`,
+              num: formatHsCode(digits),
+              duty: fieldVal('f_dutyRate') === '' ? '' : fieldNum('f_dutyRate'),
+              vat: fieldVal('f_vatRate') === '' ? '' : fieldNum('f_vatRate'),
+              dumpRate: fieldVal('f_dumpRate') === '' ? '' : fieldNum('f_dumpRate'),
+              dumpPerTon: fieldVal('f_dumpPerTon') === '' ? '' : fieldNum('f_dumpPerTon'),
+              notes: 'أُضيف من شهادة وارد — راجع الوصف والنِسَب من التعريفة الجمركية.'
+            });
+            toast('تم حفظ البند في المكتبة — كمّل وصفه من شاشة البنود الجمركية', 'ok');
+          } catch (err) {
+            toast('تعذر حفظ البند في المكتبة', 'warn');
           }
-          paintFees();
+          paintBand();
         });
+        paintBand();
       }
-      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_dutyRate', 'f_vatRate', 'f_devRate', 'f_otherFees'].forEach((id) => {
+      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_dutyRate', 'f_vatRate', 'f_devRate', 'f_otherFees', 'f_dumpRate', 'f_dumpPerTon', 'f_qty'].forEach((id) => {
         const el = modal.root.querySelector(`#${id}`);
         if (!el) return;
         el.addEventListener('input', paintFees);
@@ -302,8 +366,15 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         ? { officeId: '', brokerOffice: String(values.brokerOffice || '').trim() }
         : { officeId: officeRow ? officeRow.id : '', brokerOffice: officeRow ? officeRow.name : '' };
       const fees = invoiceFees(vals);
+      const hsDigits = hsCodeDigits(vals.hsCode);
+      const hsBand = hsDigits
+        ? (data.hs || []).find((h) => hsCodeDigits(h.num) === hsDigits || hsCodeDigits(h.code) === hsDigits) || null
+        : null;
       const payload = {
         ...vals,
+        hsCode: hsDigits ? formatHsCode(hsDigits) : String(vals.hsCode || '').trim(),
+        hsId: hsBand ? hsBand.id : '',
+        dumpAmount: fees.dump,
         year: parseNum(vals.year) || vals.year,
         invoiceValueEGP: fees.egp,
         dutyAmount: fees.duty,
@@ -439,15 +510,15 @@ export default {
       });
     }
     if (action === 'export') {
-      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'قيمة الفاتورة', 'العملة', 'سعر التحويل', 'القيمة بالمصري', 'ضريبة الوارد', 'القيمة المضافة', 'رسم التنمية', 'رسوم أخرى', 'إجمالي الرسوم']];
+      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'البند الجمركي', 'قيمة الفاتورة', 'العملة', 'سعر التحويل', 'القيمة بالمصري', 'ضريبة الوارد', 'القيمة المضافة', 'رسم التنمية', 'رسوم أخرى', 'رسم الإغراق', 'إجمالي الرسوم']];
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
         rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName,
           parseNum(i.qty), i.customsOffice, GUARANTEE_LABELS[i.guaranteeType] || i.guaranteeType, i.bankName,
           fmtDate(i.guaranteeExpiry), i.guaranteeNo, parseNum(i.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0,
-          i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), f.foreign, i.currency, parseNum(i.exchangeRate),
-          f.egp, f.duty, f.vat, f.dev, f.other, f.total]);
+          i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.hsCode, f.foreign, i.currency, parseNum(i.exchangeRate),
+          f.egp, f.duty, f.vat, f.dev, f.other, f.dump, f.total]);
       });
       exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows }]);
     }
@@ -583,6 +654,14 @@ export function renderInboundDetail(root, ctx, id) {
   }
   const s = inboundStats(data, id);
   const fees = invoiceFees(inb);
+  const hsBand = (data.hs || []).find((h) =>
+    (inb.hsId && h.id === inb.hsId) ||
+    (hsCodeDigits(inb.hsCode) && hsCodeDigits(h.num) === hsCodeDigits(inb.hsCode))
+  ) || null;
+  const hsCodeText = String(inb.hsCode || (hsBand && hsBand.num) || '').trim();
+  const bandExempt = Boolean(hsCodeText || inb.hsId) && parseNum(inb.dutyRate) === 0;
+  const bandAgreements = hsBand ? agreementsSummary(hsBand) : '';
+  const bandDump = hsBand ? dumpLabel(hsBand) : '';
   const allocs = [];
   (data.outbounds || []).forEach((out) => {
     (out.allocations || []).forEach((a) => {
@@ -665,12 +744,18 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>قيمة الفاتورة</dt><dd>${fees.foreign ? `${fmtNum(fees.foreign)} ${esc(inb.currency || '')}` : '<span class="muted">—</span>'}</dd></div>
             <div><dt>سعر التحويل</dt><dd>${inb.exchangeRate ? fmtNum(inb.exchangeRate, 4) : '<span class="muted">—</span>'}</dd></div>
             <div><dt>القيمة بالمصري</dt><dd>${fmtEGP(fees.egp)}</dd></div>
-            <div><dt>ضريبة الوارد (${fmtNum(inb.dutyRate)}%)</dt><dd>${fmtEGP(fees.duty)}</dd></div>
+            <div><dt>البند الجمركي</dt><dd>${hsCodeText ? `<span class="mono">${esc(hsCodeText)}</span>${hsBand && hsBand.desc ? ` — ${esc(hsBand.desc)}` : ''}${bandExempt ? ` ${pill('معفى', 'ok')}` : ''}` : '<span class="muted">—</span>'}</dd></div>
+            <div><dt>ضريبة الوارد (${fmtNum(inb.dutyRate)}%)</dt><dd>${bandExempt ? pill('معفى', 'ok') : fmtEGP(fees.duty)}</dd></div>
             <div><dt>القيمة المضافة (${fmtNum(inb.vatRate)}%)</dt><dd>${fmtEGP(fees.vat)}</dd></div>
             <div><dt>رسم التنمية (${fmtNum(inb.devRate)}%)</dt><dd>${fmtEGP(fees.dev)}</dd></div>
             <div><dt>رسوم أخرى</dt><dd>${fmtEGP(fees.other)}</dd></div>
+            ${fees.dump ? `<div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>` : ''}
+            ${bandAgreements ? `<div><dt>اتفاقيات تفضيلية</dt><dd>${esc(bandAgreements)}</dd></div>` : ''}
             <div><dt>إجمالي الرسوم</dt><dd><span class="strong">${fmtEGP(fees.total)}</span></dd></div>
           </dl>
+          ${bandExempt && (fees.vat || fees.dev || fees.dump || fees.other)
+            ? `<div class="notice" style="margin-top:10px">${icon('alert', 16)}<div class="small">البند معفى من ضريبة الوارد، لكن لسه بيتحصل: ${[fees.vat ? 'قيمة مضافة' : '', fees.dev ? 'رسم تنمية' : '', fees.dump ? 'رسم إغراق' : '', fees.other ? 'رسوم أخرى' : ''].filter(Boolean).join(' + ')}.</div></div>`
+            : ''}
         </div>
       </div>
     </div>

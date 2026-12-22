@@ -6,7 +6,7 @@
 export const APP = {
   name: 'منظومة قسم التخليص الجمركي',
   subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
-  version: '3.5.2',
+  version: '3.6.0',
   schemaVersion: 3,
   storageKey: 'mazag_customs_dept_v3',
   defaultOrg: '',
@@ -87,8 +87,9 @@ export function blankInbound() {
     supplierName: '', invoiceNo: '', invoiceDate: '', materialName: '', productType: '', itemName: '',
     brokerOffice: '', brokerDocsDate: '', bankDocsDate: '',
     invoiceValueForeign: 0, currency: 'USD', exchangeRate: 0, invoiceValueEGP: 0, fxReference: null,
-    hsId: '', dutyRate: 0, vatRate: 0, devRate: 0, otherFees: 0,
-    dutyAmount: 0, vatAmount: 0, devAmount: 0, feesTotal: 0,
+    hsId: '', hsCode: '', dutyRate: 0, vatRate: 0, devRate: 0, otherFees: 0,
+    dumpRate: 0, dumpPerTon: 0,
+    dutyAmount: 0, vatAmount: 0, devAmount: 0, dumpAmount: 0, feesTotal: 0,
     qty: 0, unitPrice: 0, unit: 'طن', customsOffice: '', guaranteeType: GUARANTEE_TYPES[0],
     bankName: '', guaranteeDate: '', guaranteeExpiry: '', guaranteeNo: '', taxValue: 0,
     durationMonths: TEMP_MONTHS, shipmentId: '', bl: '', acid: '', notes: '',
@@ -139,7 +140,8 @@ export function blankOfficeEntry() {
 
 export function blankHS() {
   return {
-    id: '', code: '', desc: '', num: '', duty: 0, vat: 14, agr: '', reg: '', notes: '',
+    id: '', code: '', desc: '', num: '', duty: '', vat: 14, agr: '', reg: '', notes: '',
+    agreements: [], dumpRate: '', dumpPerTon: '', dumpNote: '',
     createdAt: '', updatedAt: ''
   };
 }
