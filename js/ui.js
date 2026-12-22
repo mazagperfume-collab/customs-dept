@@ -270,6 +270,12 @@ function control(field, value) {
 export function fieldsHTML(fields, values = {}) {
   return `<form class="form-grid" id="modal-form" novalidate>
     ${fields.map((f) => {
+      if (f.type === 'note') {
+        return `<div class="form-note" style="grid-column:1/-1">
+          <div class="section-title" style="margin:6px 0 2px">${esc(f.label)}</div>
+          ${f.help ? `<p class="small muted" style="margin:0">${esc(f.help)}</p>` : ''}
+        </div>`;
+      }
       if (f.type === 'checkbox') {
         return `<div class="field" style="grid-column:1/-1">${control(f, values[f.name])}</div>`;
       }

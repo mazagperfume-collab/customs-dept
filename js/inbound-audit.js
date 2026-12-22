@@ -4,6 +4,11 @@ const FIELD_NAMES = {
   bl:'البوليصة', port:'ميناء الوصول', arrivalDate:'تاريخ الوصول للميناء', shipmentType:'نوع الشحن',
   declaration:'رقم البيان', shippingPort:'ميناء الشحن', shippingDate:'تاريخ الشحن', materialName:'الخامة',
   productType:'نوع المنتج', itemName:'اسم الصنف', qty:'الكمية بالطن', unitPrice:'سعر الوحدة', customsOffice:'الجمرك',
+  brokerOffice:'مكتب التخليص', brokerDocsDate:'استلام المكتب للمستندات', bankDocsDate:'استلام المستندات من البنك',
+  invoiceValueForeign:'قيمة الفاتورة بالعملة', currency:'العملة', exchangeRate:'سعر التحويل',
+  invoiceValueEGP:'قيمة الفاتورة بالمصري', hsId:'البند الجمركي', dutyRate:'ضريبة الوارد %', vatRate:'القيمة المضافة %',
+  devRate:'رسم التنمية %', otherFees:'رسوم أخرى', dutyAmount:'ضريبة الوارد', vatAmount:'القيمة المضافة',
+  devAmount:'رسم التنمية', feesTotal:'إجمالي الرسوم',
   guaranteeType:'نوع الضمان', bankName:'البنك', guaranteeDate:'تاريخ الضمان', guaranteeExpiry:'انتهاء الضمان',
   guaranteeNo:'رقم الضمان', taxValue:'قيمة الضمان', notes:'الملاحظات', acid:'رقم ACID', shipmentId:'الشحنة المرتبطة', docs:'المستندات'
 };
