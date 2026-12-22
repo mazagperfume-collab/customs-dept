@@ -345,7 +345,7 @@ export default {
   title(params, data) {
     if (params[0]) {
       const office = (data.offices || []).find((o) => String(o.id) === String(params[0]));
-      if (office) return `مكتب ${office.name || ''}`;
+      if (office) return office.name || 'مكتب تخليص';
     }
     return 'مكاتب التخليص';
   },
