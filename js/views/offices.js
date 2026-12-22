@@ -5,7 +5,8 @@ import { fmtDate, fmtNum, fmtEGP, fmtDays, daysKind, daysUntil, parseNum, todayI
 import { OFFICE_ENTRY_TYPES, OFFICE_ENTRY_LABELS, SHIPMENT_STATUS } from '../schema.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast, openModal,
-  exportXLSX, searchMatch, debounce, printHTML, letterhead, docFooter
+  exportXLSX, searchMatch, debounce, printHTML, letterhead, docFooter,
+  importModal, downloadTemplate, dmyToISO
 } from '../ui.js';
 
 const state = { q: '' };
@@ -72,6 +73,141 @@ export function officeLateShipments(data, office) {
 
 function statusPill(status) {
   return pill(status || '—', CLOSED_STATUS.includes(status) ? 'ok' : 'info');
+}
+
+/* -------------------------------- القوالب ------------------------------- */
+
+export const OFFICE_TEMPLATE = {
+  filename: 'قالب_مكاتب_التخليص.xlsx',
+  columns: ['اسم المكتب', 'المسؤول', 'التليفون', 'تليفون إضافي', 'الإيميل', 'العنوان', 'الرقم الضريبي / السجل', 'البنك والحساب', 'ملاحظات'],
+  sample: {
+    'اسم المكتب': 'مكتب تجريبي — امسح الصف',
+    'المسؤول': 'مسؤول تجريبي',
+    'التليفون': '0100-000-0000',
+    'تليفون إضافي': '03-000-0000',
+    'الإيميل': 'office@example.com',
+    'العنوان': 'عنوان تجريبي',
+    'الرقم الضريبي / السجل': '000-000-000',
+    'البنك والحساب': 'بنك تجريبي — 000000',
+    'ملاحظات': 'صف مثال'
+  }
+};
+
+export const OFFICE_ENTRY_TEMPLATE = {
+  filename: 'قالب_حركات_مكاتب_التخليص.xlsx',
+  columns: ['المكتب', 'التاريخ', 'نوع الحركة', 'المبلغ', 'رقم الشحنة', 'المرجع', 'البيان'],
+  sample: {
+    'المكتب': 'مكتب تجريبي — امسح الصف',
+    'التاريخ': '15/12/2026',
+    'نوع الحركة': 'مستحق للمكتب',
+    'المبلغ': 5000,
+    'رقم الشحنة': 'SH-2026-001',
+    'المرجع': 'INV-000',
+    'البيان': 'صف مثال'
+  }
+};
+
+/** يقرأ قيمة عمود بالاسم مهما اختلفت المسافات. */
+function pickCell(row, keys) {
+  for (const key of keys) {
+    const hit = Object.keys(row).find((h) => String(h).replace(/\s+/g, ' ').trim() === key);
+    if (hit && String(row[hit]).trim() !== '') return String(row[hit]).trim();
+  }
+  return '';
+}
+
+function importOffices(ctx) {
+  const data = ctx.data;
+  importModal({
+    title: 'استيراد مكاتب التخليص من Excel',
+    template: OFFICE_TEMPLATE,
+    help: 'الصف الأول لازم يكون فيه عناوين الأعمدة. المكتب الموجود بنفس الاسم بيتحدّث ببيانات الملف، والمكتب الجديد بيتضاف. لو في صف ناقص اسم المكتب، الملف كله بيترفض.',
+    mapRow: (row) => {
+      const name = pickCell(row, ['اسم المكتب', 'المكتب', 'name']);
+      if (!name) return { __error: 'فيه صف من غير اسم مكتب' };
+      return {
+        name,
+        contact: pickCell(row, ['المسؤول', 'مسؤول', 'contact']),
+        phone: pickCell(row, ['التليفون', 'الهاتف', 'phone']),
+        phone2: pickCell(row, ['تليفون إضافي', 'تليفون 2', 'phone2']),
+        email: pickCell(row, ['الإيميل', 'الايميل', 'email']),
+        address: pickCell(row, ['العنوان', 'address']),
+        taxNo: pickCell(row, ['الرقم الضريبي / السجل', 'الرقم الضريبي', 'taxNo']),
+        bank: pickCell(row, ['البنك والحساب', 'البنك', 'bank']),
+        notes: pickCell(row, ['ملاحظات', 'notes'])
+      };
+    },
+    onImport: async (records) => {
+      const bad = records.filter((r) => r.__error);
+      if (bad.length) throw new Error(`الملف مرفوض بالكامل:\n${bad.slice(0, 8).map((b) => `• ${b.__error}`).join('\n')}`);
+      let added = 0;
+      let updated = 0;
+      for (const rec of records) {
+        const existing = (data.offices || []).find((o) => String(o.name || '').trim() === rec.name);
+        if (existing) {
+          await ctx.store.update('offices', existing.id, rec);
+          updated += 1;
+        } else {
+          await ctx.store.insert('offices', rec);
+          added += 1;
+        }
+      }
+      toast(`تم استيراد المكاتب: ${added} جديد و${updated} محدّث`, 'ok');
+      ctx.refresh();
+    }
+  });
+}
+
+function importEntries(ctx) {
+  const data = ctx.data;
+  importModal({
+    title: 'استيراد حركات كشف الحساب من Excel',
+    template: OFFICE_ENTRY_TEMPLATE,
+    help: 'اكتب اسم المكتب زي ما هو مسجل بالظبط في شاشة المكاتب. التاريخ بصيغة يوم/شهر/سنة، ونوع الحركة «مستحق للمكتب» أو «مدفوع للمكتب». لو فيه مكتب مش مسجل أو تاريخ أو مبلغ غير صحيح، الملف كله بيترفض.',
+    mapRow: (row) => {
+      const officeName = pickCell(row, ['المكتب', 'اسم المكتب', 'office']);
+      const rawDate = pickCell(row, ['التاريخ', 'date']);
+      const iso = dmyToISO(rawDate);
+      const typeRaw = pickCell(row, ['نوع الحركة', 'النوع', 'type']);
+      const amount = Number(String(pickCell(row, ['المبلغ', 'amount'])).replace(/[^\d.\-]/g, ''));
+      if (!officeName) return { __error: 'فيه صف من غير اسم مكتب' };
+      if (!iso) return { __error: `تاريخ غير صحيح للمكتب ${officeName}: ${rawDate || 'فاضي'}` };
+      if (!(amount > 0)) return { __error: `مبلغ غير صحيح للمكتب ${officeName}` };
+      const type = /مدفوع|payment/i.test(typeRaw) ? 'payment' : /مستحق|claim/i.test(typeRaw) ? 'claim' : '';
+      if (!type) return { __error: `نوع حركة غير معروف للمكتب ${officeName}: ${typeRaw || 'فاضي'}` };
+      return {
+        officeName,
+        date: iso,
+        type,
+        amount,
+        shipmentCode: pickCell(row, ['رقم الشحنة', 'الشحنة', 'shipmentCode']),
+        ref: pickCell(row, ['المرجع', 'reference']),
+        notes: pickCell(row, ['البيان', 'ملاحظات', 'notes'])
+      };
+    },
+    onImport: async (records) => {
+      const bad = records.filter((r) => r.__error);
+      if (bad.length) throw new Error(`الملف مرفوض بالكامل:\n${bad.slice(0, 8).map((b) => `• ${b.__error}`).join('\n')}`);
+      const names = new Map((data.offices || []).map((o) => [String(o.name || '').trim(), o]));
+      const missing = [...new Set(records.map((r) => r.officeName).filter((n) => !names.has(n)))];
+      if (missing.length) {
+        throw new Error(`الملف مرفوض بالكامل:\nفيه مكاتب مش مسجلة في البرنامج: ${missing.join('، ')}\nضيفها الأول من «مكتب جديد» أو من استيراد المكاتب.`);
+      }
+      for (const rec of records) {
+        await ctx.store.insert('officeEntries', {
+          officeId: names.get(rec.officeName).id,
+          date: rec.date,
+          type: rec.type,
+          amount: rec.amount,
+          shipmentCode: rec.shipmentCode,
+          ref: rec.ref,
+          notes: rec.notes
+        });
+      }
+      toast(`تم استيراد ${records.length} حركة`, 'ok');
+      ctx.refresh();
+    }
+  });
 }
 
 /* --------------------------------- النماذج -------------------------------- */
@@ -231,7 +367,14 @@ function renderOfficeDetail(root, ctx, id) {
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>كشف الحساب</h2><span class="hint">${entries.length} حركة</span></div>
+      <div class="card-head">
+        <h2>كشف الحساب</h2>
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+          <span class="hint">${entries.length} حركة</span>
+          <button class="btn btn-ghost btn-sm" data-act="tpl-entries">${icon('download', 16)} قالب الحركات</button>
+          <button class="btn btn-ghost btn-sm" data-act="imp-entries">${icon('upload', 16)} استيراد حركات</button>
+        </div>
+      </div>
       <div class="card-body tight" id="office-entries"></div>
     </div>
 
@@ -318,6 +461,8 @@ function renderOfficeDetail(root, ctx, id) {
     if (act.dataset.act === 'edit') openOfficeForm(ctx, office);
     if (act.dataset.act === 'entry') openEntryForm(ctx, office);
     if (act.dataset.act === 'print') printHTML(statementDocument(office, data), `كشف حساب ${office.name}`);
+    if (act.dataset.act === 'tpl-entries') downloadTemplate(OFFICE_ENTRY_TEMPLATE.filename, OFFICE_ENTRY_TEMPLATE.columns, OFFICE_ENTRY_TEMPLATE.sample);
+    if (act.dataset.act === 'imp-entries') importEntries(ctx);
     if (act.dataset.act === 'del') {
       const linked = ships.length + certs.length;
       const ok = await confirmAction({
@@ -355,12 +500,16 @@ export default {
 
   actions(params) {
     if (params[0]) return `<a class="btn btn-ghost btn-sm" href="#/offices">← القائمة</a>`;
-    return `<button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
+    return `<button class="btn btn-ghost btn-sm" data-action="template">${icon('download', 16)} قالب Excel</button>
+      <button class="btn btn-ghost btn-sm" data-action="import">${icon('upload', 16)} استيراد Excel</button>
+      <button class="btn btn-ghost btn-sm" data-action="export">${icon('download', 16)} تصدير Excel</button>
       <button class="btn btn-primary btn-sm" data-action="add">${icon('plus', 16)} مكتب جديد</button>`;
   },
 
   onAction(action, btn, ctx) {
     if (action === 'add') openOfficeForm(ctx);
+    if (action === 'template') downloadTemplate(OFFICE_TEMPLATE.filename, OFFICE_TEMPLATE.columns, OFFICE_TEMPLATE.sample);
+    if (action === 'import') importOffices(ctx);
     if (action === 'export') {
       const rows = [['المكتب', 'المسؤول', 'التليفون', 'العنوان', 'شحنات', 'متأخرة', 'شهادات وارد', 'إجمالي المستحق', 'إجمالي المدفوع', 'المتبقي']];
       officeList(ctx.data).forEach((o) => {
