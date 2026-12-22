@@ -221,7 +221,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             <span>قيمة الفاتورة: <b>${fmtNum(f.foreign)} ${esc(fieldVal('f_currency'))}</b></span>
             <span>قيمة الفاتورة بالمصري: <b>${fmtEGP(f.egp)}</b></span>
             ${f.discharge ? `<span>مصاريف تفريغ: <b>${fmtEGP(f.discharge)}</b></span>` : ''}
-            <span>إجمالي القيمة بالمصري: <b>${fmtEGP(f.base)}</b></span>
+            <span>إجمالي المصري (الفاتورة + التفريغ): <b>${fmtEGP(f.base)}</b></span>
           </div>
           <div class="small" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px">
             <span>ضريبة وارد: <b>${exemptDuty ? 'معفى' : fmtEGP(f.duty)}</b></span>
@@ -771,7 +771,7 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>سعر التحويل</dt><dd>${inb.exchangeRate ? fmtNum(inb.exchangeRate, 4) : '<span class="muted">—</span>'}</dd></div>
             <div><dt>القيمة بالمصري</dt><dd>${fmtEGP(fees.egp)}</dd></div>
             <div><dt>مصاريف التفريغ</dt><dd>${fees.dischargeForeign ? `${fmtNum(fees.dischargeForeign)} ${esc(inb.currency || '')} — ${fmtEGP(fees.discharge)}` : '<span class="muted">—</span>'}</dd></div>
-            <div><dt>القيمة الخاضعة للرسوم (إجمالي المصري: الفاتورة + التفريغ)</dt><dd><span class="strong">${fmtEGP(fees.base)}</span></dd></div>
+            <div><dt>القيمة الخاضعة للرسوم = إجمالي المصري للفاتورة والتفريغ</dt><dd><span class="strong">${fmtEGP(fees.base)}</span></dd></div>
             <div><dt>البند الجمركي</dt><dd>${hsCodeText ? `<span class="mono">${esc(hsCodeText)}</span>${hsBand && hsBand.desc ? ` — ${esc(hsBand.desc)}` : ''}${bandExempt ? ` ${pill('معفى', 'ok')}` : ''}` : '<span class="muted">—</span>'}</dd></div>
             <div><dt>ضريبة الوارد (${fmtNum(inb.dutyRate)}%)</dt><dd>${bandExempt ? pill('معفى', 'ok') : fmtEGP(fees.duty)}</dd></div>
             <div><dt>القيمة المضافة (${fmtNum(inb.vatRate)}%)</dt><dd>${fmtEGP(fees.vat)}</dd></div>
