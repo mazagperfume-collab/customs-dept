@@ -76,14 +76,15 @@ export function invoiceFees(row = {}) {
   const duty = round(base * (parseNum(row.dutyRate) / 100));
   const vat = round((base + duty) * (parseNum(row.vatRate) / 100));
   const dev = round(base * (parseNum(row.devRate) / 100));
+  const atp = round(base * (parseNum(row.atpRate) / 100));
   const other = parseNum(row.otherFees);
   const dumpRate = parseNum(row.dumpRate);
   const dumpPerTon = parseNum(row.dumpPerTon);
   const dump = round(dumpRate > 0 ? base * (dumpRate / 100) : dumpPerTon > 0 ? dumpPerTon * parseNum(row.qty) : 0);
   return {
-    foreign, rate, egp, duty, vat, dev, other, dump, dumpRate, dumpPerTon,
+    foreign, rate, egp, duty, vat, dev, atp, other, dump, dumpRate, dumpPerTon,
     discharge, dischargeForeign, dischargeRate, base,
-    total: round(duty + vat + dev + other + dump)
+    total: round(duty + vat + dev + atp + other + dump)
   };
 }
 
@@ -131,6 +132,7 @@ export function inboundFields(data = {}) {
     { name: 'dutyRate', label: 'ضريبة الوارد %', type: 'number', step: '0.01' },
     { name: 'vatRate', label: 'القيمة المضافة %', type: 'number', step: '0.01' },
     { name: 'devRate', label: 'رسم التنمية %', type: 'number', step: '0.01' },
+    { name: 'atpRate', label: 'ضريبة أ.ت.ص %', type: 'number', step: '0.01', help: 'ضريبة الأرباح التجارية والصناعية — بتتحسب على القيمة الخاضعة للرسوم (الفاتورة + التفريغ). سيبها فاضية لو مش بتتحصل.' },
     { name: 'otherFees', label: 'رسوم أخرى (ج.م)', type: 'number', step: '0.01' },
     { name: 'dischargeCostForeign', label: 'مصاريف التفريغ بالعملة', type: 'number', step: '0.01', help: 'بتتضاف على قيمة الفاتورة، والرسوم بتتحسب على الأساس الجديد.' },
     { name: 'dischargeCurrency', label: 'عملة مصاريف التفريغ', type: 'select', options: CURRENCIES },
@@ -209,7 +211,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         const f = invoiceFees({
           invoiceValueForeign: fieldNum('f_invoiceValueForeign'), exchangeRate: fieldNum('f_exchangeRate'),
           dutyRate: fieldNum('f_dutyRate'), vatRate: fieldNum('f_vatRate'),
-          devRate: fieldNum('f_devRate'), otherFees: fieldNum('f_otherFees'),
+          devRate: fieldNum('f_devRate'), atpRate: fieldNum('f_atpRate'), otherFees: fieldNum('f_otherFees'),
           dumpRate: fieldNum('f_dumpRate'), dumpPerTon: fieldNum('f_dumpPerTon'), qty: fieldNum('f_qty'),
           dischargeCostForeign: fieldNum('f_dischargeCostForeign'), dischargeRate: fieldNum('f_dischargeRate')
         });
@@ -229,6 +231,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             <span>ضريبة وارد: <b>${exemptDuty ? 'معفى' : fmtEGP(f.duty)}</b></span>
             <span>قيمة مضافة: <b>${fmtEGP(f.vat)}</b></span>
             <span>رسم تنمية: <b>${fmtEGP(f.dev)}</b></span>
+            ${f.atp ? `<span>ضريبة أ.ت.ص: <b>${fmtEGP(f.atp)}</b></span>` : ''}
             <span>رسوم أخرى: <b>${fmtEGP(f.other)}</b></span>
             ${f.dump ? `<span>رسم إغراق: <b>${fmtEGP(f.dump)}</b></span>` : ''}
             <span>إجمالي الرسوم: <b>${fmtEGP(f.total)}</b></span>
@@ -306,7 +309,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         });
         paintBand();
       }
-      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_dutyRate', 'f_vatRate', 'f_devRate', 'f_otherFees', 'f_dumpRate', 'f_dumpPerTon', 'f_qty', 'f_dischargeCostForeign', 'f_dischargeRate'].forEach((id) => {
+      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_dutyRate', 'f_vatRate', 'f_devRate', 'f_atpRate', 'f_otherFees', 'f_dumpRate', 'f_dumpPerTon', 'f_qty', 'f_dischargeCostForeign', 'f_dischargeRate'].forEach((id) => {
         const el = modal.root.querySelector(`#${id}`);
         if (!el) return;
         el.addEventListener('input', paintFees);
@@ -396,6 +399,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         hsCode: hsDigits ? formatHsCode(hsDigits) : String(vals.hsCode || '').trim(),
         hsId: hsBand ? hsBand.id : '',
         dumpAmount: fees.dump,
+        atpAmount: fees.atp,
         dischargeCostEGP: fees.discharge,
         year: parseNum(vals.year) || vals.year,
         invoiceValueEGP: fees.egp,
@@ -532,7 +536,7 @@ export default {
       });
     }
     if (action === 'export') {
-      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'البند الجمركي', 'قيمة الفاتورة', 'العملة', 'سعر التحويل', 'القيمة بالمصري', 'القيمة الخاضعة للرسوم', 'ضريبة الوارد', 'القيمة المضافة', 'رسم التنمية', 'رسوم أخرى', 'مصاريف التفريغ', 'عملة التفريغ', 'رسم الإغراق', 'إجمالي الرسوم']];
+      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'البند الجمركي', 'قيمة الفاتورة', 'العملة', 'سعر التحويل', 'القيمة بالمصري', 'القيمة الخاضعة للرسوم', 'ضريبة الوارد', 'القيمة المضافة', 'رسم التنمية', 'ضريبة أ.ت.ص', 'رسوم أخرى', 'مصاريف التفريغ', 'عملة التفريغ', 'رسم الإغراق', 'إجمالي الرسوم']];
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
@@ -540,7 +544,7 @@ export default {
           parseNum(i.qty), i.customsOffice, GUARANTEE_LABELS[i.guaranteeType] || i.guaranteeType, i.bankName,
           fmtDate(i.guaranteeExpiry), i.guaranteeNo, parseNum(i.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0,
           i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, i.hsCode, f.foreign, i.currency, parseNum(i.exchangeRate),
-          f.egp, f.base, f.duty, f.vat, f.dev, f.other, f.discharge, i.dischargeCurrency, f.dump, f.total]);
+          f.egp, f.base, f.duty, f.vat, f.dev, f.atp, f.other, f.discharge, i.dischargeCurrency, f.dump, f.total]);
       });
       exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows }]);
     }
@@ -774,6 +778,7 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>ضريبة الوارد (${fmtNum(inb.dutyRate)}%)</dt><dd>${bandExempt ? pill('معفى', 'ok') : fmtEGP(fees.duty)}</dd></div>
             <div><dt>القيمة المضافة (${fmtNum(inb.vatRate)}%)</dt><dd>${fmtEGP(fees.vat)}</dd></div>
             <div><dt>رسم التنمية (${fmtNum(inb.devRate)}%)</dt><dd>${fmtEGP(fees.dev)}</dd></div>
+            ${String(inb.atpRate === null || inb.atpRate === undefined ? '' : inb.atpRate).trim() !== '' ? `<div><dt>ضريبة أ.ت.ص (${fmtNum(inb.atpRate)}%)</dt><dd>${fmtEGP(fees.atp)}</dd></div>` : ''}
             <div><dt>رسوم أخرى</dt><dd>${fmtEGP(fees.other)}</dd></div>
             ${fees.dump ? `<div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>` : ''}
             ${bandAgreements ? `<div><dt>اتفاقيات تفضيلية</dt><dd>${esc(bandAgreements)}</dd></div>` : ''}
