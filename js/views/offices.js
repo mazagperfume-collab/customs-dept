@@ -242,13 +242,23 @@ function openOfficeForm(ctx, values = {}) {
 }
 
 function openEntryForm(ctx, office, values = {}) {
+  const officeCodes = [...new Set(officeShipments(ctx.data, office).map((s) => String(s.code || '').trim()).filter(Boolean))];
   return formModal({
     title: values.id ? 'تعديل حركة مالية' : `حركة مالية — ${office.name}`,
     fields: [
       { name: 'date', label: 'التاريخ', type: 'date', required: true },
       { name: 'type', label: 'نوع الحركة', type: 'select', options: OFFICE_ENTRY_TYPES.map((t) => ({ value: t, label: OFFICE_ENTRY_LABELS[t] })) },
       { name: 'amount', label: 'المبلغ (ج.م)', type: 'number', step: '0.01', required: true },
-      { name: 'shipmentCode', label: 'رقم الشحنة (اختياري)', placeholder: 'SH-2026-001' },
+      {
+        name: 'shipmentCode',
+        label: 'رقم الشحنة (اختياري)',
+        type: 'combo',
+        options: officeCodes,
+        placeholder: officeCodes.length ? 'اختر شحنة من شحنات المكتب أو اكتب رقم' : 'اكتب رقم الشحنة',
+        help: officeCodes.length
+          ? 'القائمة فيها شحنات المكتب ده بس. لو الشحنة مش مسجلة على المكتب، اكتب رقمها.'
+          : 'مفيش شحنات مسجلة على المكتب ده — اكتب رقم الشحنة أو اربط الشحنة بالمكتب الأول.'
+      },
       { name: 'ref', label: 'مرجع / رقم فاتورة' },
       { name: 'notes', label: 'بيان الحركة', type: 'textarea', span: 'full' }
     ],
