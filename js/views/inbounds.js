@@ -134,8 +134,8 @@ export function inboundFields(data = {}) {
     { name: 'atpRate', label: 'ضريبة أ.ت.ص %', type: 'number', step: '0.01', help: 'ضريبة الأرباح التجارية والصناعية — بتتحسب على القيمة الخاضعة للرسوم (الفاتورة + التفريغ). سيبها فاضية لو مش بتتحصل.' },
     { name: 'otherFees', label: 'رسوم أخرى (ج.م)', type: 'number', step: '0.01' },
     { name: 'dischargeCostForeign', label: 'مصاريف التفريغ (بنفس عملة الفاتورة)', type: 'number', step: '0.01', help: 'بتتحول بنفس سعر التحويل، وبتتضاف على قيمة الفاتورة قبل حساب الرسوم.' },
-    { name: 'dumpRate', label: 'رسم إغراق %', type: 'number', step: '0.01', help: 'بيتقرأ من البند لو مسجل عليه، وتقدر تعدله. سيبه فاضي لو مفيش.' },
-    { name: 'dumpPerTon', label: 'رسم إغراق (ج.م / طن)', type: 'number', step: '0.01' },
+    { name: 'dumpRate', label: 'رسم إغراق % (على القيمة الخاضعة)', type: 'number', step: '0.01', help: 'بيتقرأ أوتوماتيك من البند لو مسجل عليه نسبة، وتقدر تعدله أو تكتبه بنفسك. سيبه فاضي لو مفيش إغراق.' },
+    { name: 'dumpPerTon', label: 'رسم إغراق (ج.م / طن)', type: 'number', step: '0.01', help: 'لو القرار بالمبلغ للطن مش بنسبة. بيتحسب على الكمية بالطن.' },
     { name: 'importerName', label: 'المستورد' },
     { name: 'bl', label: 'رقم بوليصة الشحن' },
     { name: 'port', label: 'ميناء الوصول / المنفذ', type: 'select', options: PORTS.filter((p) => p !== 'أخرى'), allowBlank: true, blankLabel: 'اختر الميناء' },
@@ -260,6 +260,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         if (agr) bits.push(`اتفاقيات: ${esc(agr)}`);
         const dump = dumpLabel(band);
         if (dump) bits.push(`إغراق: ${esc(dump)}`);
+        else if (band.dumpNote) bits.push(`إغراق: ${esc(String(band.dumpNote).slice(0, 120))}`);
         hsHint.innerHTML = bits.join(' — ');
       };
       const applyBand = () => {
