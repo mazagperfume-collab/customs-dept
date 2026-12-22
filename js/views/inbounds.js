@@ -82,10 +82,15 @@ export function invoiceFees(row = {}) {
   const dumpRate = parseNum(row.dumpRate);
   const dumpPerTon = parseNum(row.dumpPerTon);
   const dump = round(dumpRate > 0 ? base * (dumpRate / 100) : dumpPerTon > 0 ? dumpPerTon * parseNum(row.qty) : 0);
+  const tempRelease = String(row.releaseType || '') === 'سماح مؤقت';
+  // في السماح المؤقت: الإجمالي = الأمانة + الرسوم القطعية + رسوم أخرى
+  // (الوارد والقيمة المضافة والإغراق للعلم فقط، لأن الأمانة هي اللي بتتحصل).
+  const total = tempRelease
+    ? round(amanah + flat + other)
+    : round(duty + vat + dev + atp + other + flat + amanah + dump);
   return {
     foreign, rate, egp, duty, vat, dev, atp, other, flat, amanah, dump, dumpRate, dumpPerTon,
-    discharge, dischargeForeign, base,
-    total: round(duty + vat + dev + atp + other + flat + amanah + dump)
+    discharge, dischargeForeign, base, tempRelease, total
   };
 }
 
@@ -217,7 +222,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           devRate: fieldNum('f_devRate'), atpRate: fieldNum('f_atpRate'), otherFees: fieldNum('f_otherFees'),
           flatFees: fieldNum('f_flatFees'), amanah: fieldNum('f_amanah'),
           dumpRate: fieldNum('f_dumpRate'), dumpPerTon: fieldNum('f_dumpPerTon'), qty: fieldNum('f_qty'),
-          dischargeCostForeign: fieldNum('f_dischargeCostForeign')
+          dischargeCostForeign: fieldNum('f_dischargeCostForeign'),
+          releaseType: fieldVal('f_releaseType')
         });
         if (!f.egp && !f.total) {
           feePanel.innerHTML = `${icon('money', 16)}<div class="small muted">اكتب قيمة الفاتورة وسعر التحويل لعرض تفصيل الرسوم.</div>`;
@@ -257,11 +263,11 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             <span>ضريبة وارد: <b>${exemptDuty ? 'معفى' : fmtEGP(f.duty)}</b></span>
             <span>قيمة مضافة: <b>${fmtEGP(f.vat)}</b></span>
             <span>رسم تنمية: <b>${fmtEGP(f.dev)}</b></span>
-            ${f.atp ? `<span>ضريبة أ.ت.ص: <b>${fmtEGP(f.atp)}</b></span>` : ''}
+            <span>ضريبة أ.ت.ص: <b>${fmtEGP(f.atp)}</b></span>
             <span>رسوم أخرى: <b>${fmtEGP(f.other)}</b></span>
-            ${f.flat ? `<span>رسوم قطعية: <b>${fmtEGP(f.flat)}</b></span>` : ''}
-            ${f.amanah ? `<span>أمانة: <b>${fmtEGP(f.amanah)}</b></span>` : ''}
-            ${f.dump ? `<span>رسم إغراق: <b>${fmtEGP(f.dump)}</b></span>` : ''}
+            <span>رسوم قطعية: <b>${fmtEGP(f.flat)}</b></span>
+            ${f.tempRelease ? `<span>أمانة: <b>${fmtEGP(f.amanah)}</b></span>` : ''}
+            <span>رسم إغراق: <b>${fmtEGP(f.dump)}</b></span>
             <span>إجمالي الرسوم: <b>${fmtEGP(f.total)}</b></span>
           </div>
         </div>`;
@@ -828,16 +834,16 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>ضريبة الوارد (${fmtNum(inb.dutyRate)}%)</dt><dd>${bandExempt ? pill('معفى', 'ok') : fmtEGP(fees.duty)}</dd></div>
             <div><dt>القيمة المضافة (${fmtNum(inb.vatRate)}%)</dt><dd>${fmtEGP(fees.vat)}</dd></div>
             <div><dt>رسم التنمية (${fmtNum(inb.devRate)}%)</dt><dd>${fmtEGP(fees.dev)}</dd></div>
-            ${String(inb.atpRate === null || inb.atpRate === undefined ? '' : inb.atpRate).trim() !== '' ? `<div><dt>ضريبة أ.ت.ص (${fmtNum(inb.atpRate)}%)</dt><dd>${fmtEGP(fees.atp)}</dd></div>` : ''}
+            <div><dt>ضريبة أ.ت.ص (${fmtNum(inb.atpRate)}%)</dt><dd>${fmtEGP(fees.atp)}</dd></div>
             <div><dt>رسوم أخرى</dt><dd>${fmtEGP(fees.other)}</dd></div>
             <div><dt>الرسوم القطعية</dt><dd>${fmtEGP(fees.flat)}</dd></div>
             ${(String(inb.releaseType || '') === 'سماح مؤقت' || fees.amanah)
               ? `<div><dt>الأمانة</dt><dd>${fmtEGP(fees.amanah)}${fees.amanah && !inb.amanahManual ? ' <span class="muted small">(وارد + قيمة مضافة + إغراق)</span>' : ''}</dd></div>
             <div><dt>صافي الرسوم القطعية بعد خصم الأمانة</dt><dd>${fmtEGP(fees.flat - fees.amanah)}</dd></div>`
               : ''}
-            ${fees.dump ? `<div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>` : ''}
+            <div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>
             ${bandAgreements ? `<div><dt>اتفاقيات تفضيلية</dt><dd>${esc(bandAgreements)}</dd></div>` : ''}
-            <div><dt>إجمالي الرسوم</dt><dd><span class="strong">${fmtEGP(fees.total)}</span></dd></div>
+            <div><dt>إجمالي الرسوم</dt><dd><span class="strong">${fmtEGP(fees.total)}</span>${fees.tempRelease ? ' <span class="muted small">(الأمانة + القطعية + رسوم أخرى)</span>' : ''}</dd></div>
           </dl>
           ${bandExempt && (fees.vat || fees.dev || fees.dump || fees.other)
             ? `<div class="notice" style="margin-top:10px">${icon('alert', 16)}<div class="small">البند معفى من ضريبة الوارد، لكن لسه بيتحصل: ${[fees.vat ? 'قيمة مضافة' : '', fees.dev ? 'رسم تنمية' : '', fees.dump ? 'رسم إغراق' : '', fees.other ? 'رسوم أخرى' : ''].filter(Boolean).join(' + ')}.</div></div>`
