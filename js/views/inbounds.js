@@ -71,9 +71,25 @@ export function invoiceFees(row = {}) {
   return { foreign, rate, egp, duty, vat, dev, other, total: round(duty + vat + dev + other) };
 }
 
+/** أسماء مكاتب التخليص المعروفة: المحفوظة في الإعدادات + المستخدمة في الشهادات والشحنات. */
+export function clearingOffices(data = {}) {
+  const seen = new Map();
+  const add = (value) => {
+    const name = String(value === null || value === undefined ? '' : value).trim();
+    if (!name) return;
+    const key = name.replace(/\s+/g, ' ');
+    if (!seen.has(key)) seen.set(key, name);
+  };
+  ((data.settings || {}).brokerOffices || []).forEach(add);
+  (data.inbounds || []).forEach((row) => add(row.brokerOffice));
+  (data.shipments || []).forEach((row) => add(row.broker));
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, 'ar'));
+}
+
 export function inboundFields(data = {}) {
   const years = yearOptions(systemYears(data));
   const hsOptions = (data.hs || []).map((h) => ({ value: h.id, label: `${h.desc || h.code || 'بند'} — ${h.num || h.code || ''}` }));
+  const brokerOptions = clearingOffices(data);
   return [
     { name: 'serialNo', label: 'م (المسلسل)', type: 'number', help: 'يُترك فارغًا ليُسند تلقائيًا' },
     { name: 'certNo', label: 'رقم الافراج', required: true },
@@ -84,7 +100,7 @@ export function inboundFields(data = {}) {
     { name: 'supplierName', label: 'أسم المورد', required: true },
     { name: 'invoiceNo', label: 'رقم الفاتوره' },
     { name: 'invoiceDate', label: 'تاريخ الفاتورة', type: 'date' },
-    { name: 'brokerOffice', label: 'اسم مكتب التخليص' },
+    { name: 'brokerOffice', label: 'اسم مكتب التخليص', type: 'combo', options: brokerOptions, placeholder: 'اختر مكتب من القائمة أو اكتب اسم جديد' },
     { name: 'brokerDocsDate', label: 'تاريخ استلام مكتب التخليص للمستندات', type: 'date' },
     { name: 'bankDocsDate', label: 'تاريخ استلام المستندات من البنك', type: 'date' },
     { type: 'note', label: 'الفاتورة والرسوم', help: 'الرسوم بتتحسب على قيمة الفاتورة بالمصري، وتقدر تراجعها على رسوم الجمرك.' },
@@ -269,6 +285,11 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       if (duplicate) {
         helpers.error(`رقم الافراج (${vals.certNo}) مسجل مسبقًا في شهادة أخرى.`);
         return true;
+      }
+      const officeName = String(vals.brokerOffice || '').trim();
+      const knownOffices = (ctx.store.state.settings || {}).brokerOffices || [];
+      if (officeName && !knownOffices.some((name) => String(name).trim() === officeName)) {
+        await ctx.store.setSettings({ brokerOffices: [...knownOffices, officeName] });
       }
       const fees = invoiceFees(vals);
       const payload = {
