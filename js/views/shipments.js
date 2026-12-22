@@ -31,7 +31,10 @@ const STATUS_KIND = {
   'تم الإغلاق': 'muted'
 };
 
-function shipmentFields(values) {
+function shipmentFields(values, data = {}) {
+  const officeOptions = (data.offices || [])
+    .slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar'))
+    .map((o) => ({ value: o.id, label: o.name }));
   return [
     { name: 'code', label: 'رقم الشحنة', required: true, placeholder: 'SH-2026-001' },
     { name: 'type', label: 'نوع العملية', type: 'select', options: [...new Set([...SHIPMENT_TYPES, ...(values.type ? [values.type] : [])])], allowBlank: !values.id || !!values.nafeza },
@@ -43,6 +46,7 @@ function shipmentFields(values) {
     { name: 'eta', label: 'تاريخ الوصول (ETA)', type: 'date' },
     { name: 'free', label: 'نهاية فترة السماح', type: 'date' },
     { name: 'status', label: 'حالة الشحنة', type: 'select', options: SHIPMENT_STATUS, allowBlank: !values.id || !!values.nafeza, blankLabel: values.nafeza?.raw?.status || 'غير محددة' },
+    { name: 'officeId', label: 'مكتب التخليص', type: 'select', options: officeOptions, allowBlank: true, blankLabel: 'اختر المكتب' },
     { name: 'broker', label: 'المخلص المسؤول' },
     { name: 'goods', label: 'وصف البضاعة' },
     { name: 'invoiceValue', label: 'قيمة الفاتورة', type: 'number', step: '0.01' },
@@ -55,7 +59,7 @@ function shipmentFields(values) {
 
 function openShipmentForm(ctx, values = {}) {
   const data = ctx.data;
-  const fields = shipmentFields(values);
+  const fields = shipmentFields(values, data);
   let existingId = '';
   return formModal({
     title: values.id ? `تعديل الشحنة ${values.code || ''}` : 'تسجيل شحنة جديدة',
@@ -91,6 +95,11 @@ function openShipmentForm(ctx, values = {}) {
         helpers.error(`رقم الشحنة (${vals.code}) مسجل مسبقًا.`);
         return true;
       }
+      const pickedOffice = (data.offices || []).find((o) => o.id === String(vals.officeId || ''));
+      const officePatch = pickedOffice
+        ? { officeId: pickedOffice.id, broker: pickedOffice.name }
+        : { officeId: '', broker: vals.broker };
+      Object.assign(vals, officePatch);
       if (targetId) {
         if (values.id && acidNumber(values.acid) !== acidNumber(vals.acid) && shipmentCertificates(data, values.id).length) {
           helpers.error('الشحنة مرتبطة بشهادات وارد. فك الربط الأول قبل تغيير رقم ACID.');

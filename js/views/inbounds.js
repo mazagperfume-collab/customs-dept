@@ -89,7 +89,9 @@ export function clearingOffices(data = {}) {
 export function inboundFields(data = {}) {
   const years = yearOptions(systemYears(data));
   const hsOptions = (data.hs || []).map((h) => ({ value: h.id, label: `${h.desc || h.code || 'بند'} — ${h.num || h.code || ''}` }));
-  const brokerOptions = clearingOffices(data);
+  const officeOptions = (data.offices || [])
+    .slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar'))
+    .map((o) => ({ value: o.id, label: o.name }));
   return [
     { name: 'serialNo', label: 'م (المسلسل)', type: 'number', help: 'يُترك فارغًا ليُسند تلقائيًا' },
     { name: 'certNo', label: 'رقم الافراج', required: true },
@@ -100,7 +102,7 @@ export function inboundFields(data = {}) {
     { name: 'supplierName', label: 'أسم المورد', required: true },
     { name: 'invoiceNo', label: 'رقم الفاتوره' },
     { name: 'invoiceDate', label: 'تاريخ الفاتورة', type: 'date' },
-    { name: 'brokerOffice', label: 'اسم مكتب التخليص', type: 'combo', options: brokerOptions, placeholder: 'اختر مكتب من القائمة أو اكتب اسم جديد' },
+    { name: 'officeId', label: 'اسم مكتب التخليص', type: 'select', options: officeOptions, allowBlank: true, blankLabel: 'اختر مكتب التخليص', help: 'المكاتب بتتضاف وتتعدل من شاشة «مكاتب التخليص».' },
     { name: 'brokerDocsDate', label: 'تاريخ استلام مكتب التخليص للمستندات', type: 'date' },
     { name: 'bankDocsDate', label: 'تاريخ استلام المستندات من البنك', type: 'date' },
     { type: 'note', label: 'الفاتورة والرسوم', help: 'الرسوم بتتحسب على قيمة الفاتورة بالمصري، وتقدر تراجعها على رسوم الجمرك.' },
@@ -136,6 +138,14 @@ export function inboundFields(data = {}) {
 }
 
 /** نموذج إضافة/تعديل شهادة وارد — يُستخدم أيضًا من شاشة الشحنات. */
+/** شهادة قديمة مكتوب فيها اسم مكتب مش مسجل: يظهر كاختيار منفصل بدل ما يضيع. */
+function withLegacyOffice(fields, values) {
+  if (values.officeId || !String(values.brokerOffice || '').trim()) return fields;
+  return fields.map((field) => field.name === 'officeId'
+    ? { ...field, options: [{ value: 'legacy', label: `${values.brokerOffice} (غير مسجل في المكاتب)` }, ...(field.options || [])] }
+    : field);
+}
+
 export function openInboundForm(ctx, values = {}, options = {}) {
   const data = ctx.data;
   const initial = {
@@ -153,10 +163,10 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   const autofillFields = Object.keys(inboundFromShipment({}));
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
-    fields: [{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields(data).map((field) => ({ ...field,
-      ...(field.options && values[field.name] && !field.options.includes(values[field.name]) ? { options: [values[field.name], ...field.options] } : {}),
+    fields: withLegacyOffice([{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields(data).map((field) => ({ ...field,
+      ...(Array.isArray(field.options) && field.options.length && typeof field.options[0] === 'string' && values[field.name] && !field.options.includes(values[field.name]) ? { options: [values[field.name], ...field.options] } : {}),
       required: field.required && (!values.id || (values[field.name] !== '' && values[field.name] != null))
-    }))],
+    }))], values),
     values: initial,
     submitLabel: values.id ? 'حفظ التعديل' : 'حفظ الشهادة',
     onReady: (modal) => {
@@ -286,11 +296,11 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         helpers.error(`رقم الافراج (${vals.certNo}) مسجل مسبقًا في شهادة أخرى.`);
         return true;
       }
-      const officeName = String(vals.brokerOffice || '').trim();
-      const knownOffices = (ctx.store.state.settings || {}).brokerOffices || [];
-      if (officeName && !knownOffices.some((name) => String(name).trim() === officeName)) {
-        await ctx.store.setSettings({ brokerOffices: [...knownOffices, officeName] });
-      }
+      const picked = String(vals.officeId || '');
+      const officeRow = (data.offices || []).find((o) => o.id === picked);
+      const officePatch = picked === 'legacy'
+        ? { officeId: '', brokerOffice: String(values.brokerOffice || '').trim() }
+        : { officeId: officeRow ? officeRow.id : '', brokerOffice: officeRow ? officeRow.name : '' };
       const fees = invoiceFees(vals);
       const payload = {
         ...vals,
@@ -301,6 +311,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         devAmount: fees.dev,
         feesTotal: fees.total,
         fxReference: fxRef ? fxRef() : (values.fxReference || null),
+        ...officePatch,
         durationMonths: TEMP_MONTHS,
         shipmentId: current?.shipmentId || forAcid?.id || values.shipmentId || '',
         acidAutofill: autofill?.snapshot() || {},

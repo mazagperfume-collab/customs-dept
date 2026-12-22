@@ -375,6 +375,7 @@ const DATE_FIELDS = {
   inbounds: ['releaseDate', 'factoryArrival', 'invoiceDate', 'guaranteeDate', 'guaranteeExpiry', 'arrivalDate', 'shippingDate', 'brokerDocsDate', 'bankDocsDate'],
   outbounds: ['exportDate'],
   costs: ['date'],
+  officeEntries: ['date'],
   subsidyCerts: ['certDate', 'deadlineDate', 'invDate', 'blDate', 'inwardDate'],
   collections: ['date', 'certDate'],
   transfers: ['transferDate', 'receivedDate']

@@ -18,8 +18,9 @@ import subsidy from './views/subsidy.js';
 import reports from './views/reports.js';
 import query from './views/query.js';
 import settings from './views/settings.js';
+import offices from './views/offices.js';
 
-const VIEWS = { dashboard, shipments, inbounds, boms, outbounds, costs, hs, subsidy, query, reports, settings };
+const VIEWS = { dashboard, shipments, inbounds, boms, outbounds, costs, hs, offices, subsidy, query, reports, settings };
 
 const NAV = [
   { id: 'dashboard', label: 'لوحة المتابعة', icon: 'dashboard' },
@@ -29,6 +30,7 @@ const NAV = [
   { id: 'outbounds', label: 'شهادات الصادر', icon: 'outbound' },
   { id: 'costs', label: 'العهد والتكاليف', icon: 'wallet' },
   { id: 'hs', label: 'البنود الجمركية', icon: 'tag' },
+  { id: 'offices', label: 'مكاتب التخليص', icon: 'link' },
   { id: 'subsidy', label: 'دعم الصادرات', icon: 'money' },
   { id: 'query', label: 'استعلام', icon: 'search' },
   { id: 'reports', label: 'التقارير', icon: 'chart' },

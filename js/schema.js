@@ -6,7 +6,7 @@
 export const APP = {
   name: 'منظومة قسم التخليص الجمركي',
   subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
-  version: '3.4.1',
+  version: '3.5.0',
   schemaVersion: 3,
   storageKey: 'mazag_customs_dept_v3',
   defaultOrg: '',
@@ -119,6 +119,24 @@ export function blankCost() {
   };
 }
 
+/** مكاتب التخليص: بيانات المكتب وحركات حسابه. */
+export const OFFICE_ENTRY_TYPES = ['claim', 'payment'];
+export const OFFICE_ENTRY_LABELS = { claim: 'مستحق للمكتب', payment: 'مدفوع للمكتب' };
+
+export function blankOffice() {
+  return {
+    id: '', name: '', contact: '', phone: '', phone2: '', email: '', address: '',
+    taxNo: '', bank: '', notes: '', createdAt: '', updatedAt: ''
+  };
+}
+
+export function blankOfficeEntry() {
+  return {
+    id: '', officeId: '', date: '', type: OFFICE_ENTRY_TYPES[0], amount: 0,
+    shipmentCode: '', ref: '', notes: '', createdAt: '', updatedAt: ''
+  };
+}
+
 export function blankHS() {
   return {
     id: '', code: '', desc: '', num: '', duty: 0, vat: 14, agr: '', reg: '', notes: '',
@@ -169,6 +187,8 @@ export const COLLECTIONS = {
   outbounds: { label: 'شهادات الصادر', blank: blankOutbound },
   costs: { label: 'العهد والتكاليف', blank: blankCost },
   hs: { label: 'البنود الجمركية', blank: blankHS },
+  offices: { label: 'مكاتب التخليص', blank: blankOffice },
+  officeEntries: { label: 'حركات مكاتب التخليص', blank: blankOfficeEntry },
   subsidyCerts: { label: 'الشهادات الجمركية', blank: blankSubsidyCert },
   subsidyClients: { label: 'العملاء', blank: blankClient },
   subsidyItems: { label: 'الأصناف ونسب الدعم', blank: blankSubsidyItem },
