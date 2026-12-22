@@ -134,8 +134,7 @@ export function inboundFields(data = {}) {
     { name: 'vatRate', label: 'القيمة المضافة %', type: 'number', step: '0.01' },
     { name: 'devRate', label: 'رسم التنمية %', type: 'number', step: '0.01' },
     { name: 'atpRate', label: 'ضريبة أ.ت.ص %', type: 'number', step: '0.01', help: 'ضريبة الأرباح التجارية والصناعية — بتتحسب على القيمة الخاضعة للرسوم (الفاتورة + التفريغ). سيبها فاضية لو مش بتتحصل.' },
-    { name: 'otherFees', label: 'رسوم أخرى (ج.م)', type: 'number', step: '0.01' },
-    { name: 'flatFees', label: 'الرسوم القطعية (ج.م)', type: 'number', step: '0.01', help: 'بتتكتب لوحدها في سطر مستقل.' },
+    { name: 'flatFees', label: 'الرسوم القطعية (ج.م)', type: 'number', step: '0.01', help: 'أي رسوم غير ضريبة الوارد والقيمة المضافة وأ.ت.ص والإغراق والأمانة بتتجمع هنا.' },
     { name: 'amanah', label: 'الأمانة (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب أوتوماتيك = ضريبة الوارد + القيمة المضافة + رسم الإغراق. لو كتبتها بنفسك بتفضل زي ما هي.' },
     { name: 'dischargeCostForeign', label: 'مصاريف التفريغ (بنفس عملة الفاتورة)', type: 'number', step: '0.01', help: 'بتتحول بنفس سعر التحويل، وبتتضاف على قيمة الفاتورة قبل حساب الرسوم.' },
     { name: 'dumpRate', label: 'رسم إغراق % (على القيمة الخاضعة)', type: 'number', step: '0.01', help: 'بيتقرأ أوتوماتيك من البند لو مسجل عليه نسبة، وتقدر تعدله أو تكتبه بنفسك. سيبه فاضي لو مفيش إغراق.' },
@@ -182,6 +181,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
     exchangeRate: values.exchangeRate || '',
     guaranteeExpiry: addMonthsISO(todayISO(), TEMP_MONTHS),
     guaranteeType: GUARANTEE_TYPES[0],
+    flatFees: values.flatFees || values.otherFees || '',
     hsCode: values.hsCode || (values.hsId ? (((data.hs || []).find((h) => h.id === values.hsId) || {}).num || '') : ''),
     ...values
   };
@@ -203,8 +203,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const feePanel = document.createElement('div');
       feePanel.id = 'inb-fees';
       feePanel.className = 'notice inb-fees';
-      const otherEl = modal.root.querySelector('#f_otherFees');
-      if (otherEl && otherEl.closest('.field')) otherEl.closest('.field').after(feePanel);
+      const feeAnchor = modal.root.querySelector('#f_flatFees');
+      if (feeAnchor && feeAnchor.closest('.field')) feeAnchor.closest('.field').after(feePanel);
       const fieldNum = (id) => parseNum((modal.root.querySelector(`#${id}`) || {}).value);
       const fieldVal = (id) => String((modal.root.querySelector(`#${id}`) || {}).value || '').trim();
       const amanahEl = modal.root.querySelector('#f_amanah');
@@ -423,6 +423,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         ...vals,
         hsCode: hsDigits ? formatHsCode(hsDigits) : String(vals.hsCode || '').trim(),
         hsId: hsBand ? hsBand.id : '',
+        otherFees: 0,
         dumpAmount: fees.dump,
         atpAmount: fees.atp,
         dischargeCostEGP: fees.discharge,
@@ -807,7 +808,7 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>القيمة المضافة (${fmtNum(inb.vatRate)}%)</dt><dd>${fmtEGP(fees.vat)}</dd></div>
             <div><dt>رسم التنمية (${fmtNum(inb.devRate)}%)</dt><dd>${fmtEGP(fees.dev)}</dd></div>
             ${String(inb.atpRate === null || inb.atpRate === undefined ? '' : inb.atpRate).trim() !== '' ? `<div><dt>ضريبة أ.ت.ص (${fmtNum(inb.atpRate)}%)</dt><dd>${fmtEGP(fees.atp)}</dd></div>` : ''}
-            <div><dt>رسوم أخرى</dt><dd>${fmtEGP(fees.other)}</dd></div>
+            ${fees.other ? `<div><dt>رسوم أخرى (قديمة)</dt><dd>${fmtEGP(fees.other)}</dd></div>` : ''}
             <div><dt>الرسوم القطعية</dt><dd>${fmtEGP(fees.flat)}</dd></div>
             <div><dt>الأمانة</dt><dd>${fmtEGP(fees.amanah)}${fees.amanah && !inb.amanahManual ? ' <span class="muted small">(وارد + قيمة مضافة + إغراق)</span>' : ''}</dd></div>
             ${fees.dump ? `<div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>` : ''}
