@@ -136,7 +136,7 @@ export function inboundFields(data = {}) {
     { name: 'atpRate', label: 'ضريبة أ.ت.ص %', type: 'number', step: '0.01', help: 'ضريبة الأرباح التجارية والصناعية — بتتحسب على القيمة الخاضعة للرسوم (الفاتورة + التفريغ). سيبها فاضية لو مش بتتحصل.' },
     { name: 'otherFees', label: 'رسوم أخرى (ج.م)', type: 'number', step: '0.01' },
     { name: 'flatFees', label: 'الرسوم القطعية (ج.م)', type: 'number', step: '0.01', help: 'بتتكتب لوحدها في سطر مستقل.' },
-    { name: 'amanah', label: 'الأمانة (ج.م)', type: 'number', step: '0.01', help: 'بتتكتب لوحدها في سطر مستقل.' },
+    { name: 'amanah', label: 'الأمانة (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب أوتوماتيك = ضريبة الوارد + القيمة المضافة + رسم الإغراق. لو كتبتها بنفسك بتفضل زي ما هي.' },
     { name: 'dischargeCostForeign', label: 'مصاريف التفريغ (بنفس عملة الفاتورة)', type: 'number', step: '0.01', help: 'بتتحول بنفس سعر التحويل، وبتتضاف على قيمة الفاتورة قبل حساب الرسوم.' },
     { name: 'dumpRate', label: 'رسم إغراق % (على القيمة الخاضعة)', type: 'number', step: '0.01', help: 'بيتقرأ أوتوماتيك من البند لو مسجل عليه نسبة، وتقدر تعدله أو تكتبه بنفسك. سيبه فاضي لو مفيش إغراق.' },
     { name: 'dumpPerTon', label: 'رسم إغراق (ج.م / طن)', type: 'number', step: '0.01', help: 'لو القرار بالمبلغ للطن مش بنسبة. بيتحسب على الكمية بالطن.' },
@@ -207,6 +207,9 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       if (otherEl && otherEl.closest('.field')) otherEl.closest('.field').after(feePanel);
       const fieldNum = (id) => parseNum((modal.root.querySelector(`#${id}`) || {}).value);
       const fieldVal = (id) => String((modal.root.querySelector(`#${id}`) || {}).value || '').trim();
+      const amanahEl = modal.root.querySelector('#f_amanah');
+      let amanahManual = Boolean(values.amanahManual);
+      let settingAmanah = false;
       const paintFees = () => {
         const f = invoiceFees({
           invoiceValueForeign: fieldNum('f_invoiceValueForeign'), exchangeRate: fieldNum('f_exchangeRate'),
@@ -219,6 +222,17 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         if (!f.egp && !f.total) {
           feePanel.innerHTML = `${icon('money', 16)}<div class="small muted">اكتب قيمة الفاتورة وسعر التحويل لعرض تفصيل الرسوم.</div>`;
           return;
+        }
+        if (amanahEl && !amanahManual) {
+          const auto = Math.round((f.duty + f.vat + f.dump) * 100) / 100;
+          const prev = parseNum(amanahEl.value);
+          if (prev !== auto) {
+            settingAmanah = true;
+            amanahEl.value = auto ? String(auto) : '';
+            settingAmanah = false;
+          }
+          f.amanah = auto;
+          f.total = Math.round((f.total - prev + auto) * 100) / 100;
         }
         const exemptDuty = fieldNum('f_dutyRate') === 0 && fieldVal('f_dutyRate') !== '';
         feePanel.innerHTML = `${icon('money', 16)}<div>
@@ -312,6 +326,13 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           paintBand();
         });
         paintBand();
+      }
+      if (amanahEl) {
+        amanahEl.addEventListener('input', () => {
+          if (settingAmanah) return;
+          amanahManual = true;
+          paintFees();
+        });
       }
       ['f_invoiceValueForeign', 'f_exchangeRate', 'f_dutyRate', 'f_vatRate', 'f_devRate', 'f_atpRate', 'f_otherFees', 'f_flatFees', 'f_amanah', 'f_dumpRate', 'f_dumpPerTon', 'f_qty', 'f_dischargeCostForeign'].forEach((id) => {
         const el = modal.root.querySelector(`#${id}`);
@@ -407,6 +428,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         dischargeCostEGP: fees.discharge,
         dischargeCurrency: vals.currency || '',
         dischargeRate: parseNum(vals.exchangeRate),
+        amanahManual,
         year: parseNum(vals.year) || vals.year,
         invoiceValueEGP: fees.egp,
         dutyAmount: fees.duty,
@@ -787,7 +809,7 @@ export function renderInboundDetail(root, ctx, id) {
             ${String(inb.atpRate === null || inb.atpRate === undefined ? '' : inb.atpRate).trim() !== '' ? `<div><dt>ضريبة أ.ت.ص (${fmtNum(inb.atpRate)}%)</dt><dd>${fmtEGP(fees.atp)}</dd></div>` : ''}
             <div><dt>رسوم أخرى</dt><dd>${fmtEGP(fees.other)}</dd></div>
             <div><dt>الرسوم القطعية</dt><dd>${fmtEGP(fees.flat)}</dd></div>
-            <div><dt>الأمانة</dt><dd>${fmtEGP(fees.amanah)}</dd></div>
+            <div><dt>الأمانة</dt><dd>${fmtEGP(fees.amanah)}${fees.amanah && !inb.amanahManual ? ' <span class="muted small">(وارد + قيمة مضافة + إغراق)</span>' : ''}</dd></div>
             ${fees.dump ? `<div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>` : ''}
             ${bandAgreements ? `<div><dt>اتفاقيات تفضيلية</dt><dd>${esc(bandAgreements)}</dd></div>` : ''}
             <div><dt>إجمالي الرسوم</dt><dd><span class="strong">${fmtEGP(fees.total)}</span></dd></div>
