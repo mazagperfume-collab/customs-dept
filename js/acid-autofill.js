@@ -17,6 +17,7 @@ export function inboundFromShipment(shipment) {
     supplierName: clean(shipment.nafeza?.registry?.foreignExporter || shipment.party),
     invoiceNo: clean(shipment.invoiceNo), invoiceDate: date(shipment.invoiceDate),
     customsOffice: clean(shipment.customsOffice), materialName: clean(shipment.goods),
+    incoterm: clean(shipment.inco),
     releaseDate: release, year: release.slice(0,4)
   };
 }
@@ -34,7 +35,7 @@ export function shipmentFormValues(shipment) {
 export function inboundAutofillPatch(record, shipment) {
   const values = shipment ? inboundFromShipment(shipment) : {};
   // تغيير الربط لا يعيد كتابة تاريخ الإفراج والخامة أو أي قيمة تدخل في تسويات موجودة.
-  const fields = [...inboundContextNames, 'supplierName', 'invoiceNo', 'invoiceDate', 'customsOffice'];
+  const fields = [...inboundContextNames, 'supplierName', 'invoiceNo', 'invoiceDate', 'customsOffice', 'incoterm'];
   const before = record.acidAutofill || {};
   const source = {};
   const patch = {};

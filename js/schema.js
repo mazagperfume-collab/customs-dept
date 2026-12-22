@@ -6,7 +6,7 @@
 export const APP = {
   name: 'منظومة قسم التخليص الجمركي',
   subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
-  version: '3.6.0',
+  version: '3.6.1',
   schemaVersion: 3,
   storageKey: 'mazag_customs_dept_v3',
   defaultOrg: '',
@@ -36,6 +36,8 @@ export const DOCUMENTS = ['بوليصة الشحن', 'الفاتورة التج�
 /* --------------------------- السماح المؤقت ------------------------------ */
 
 export const GUARANTEE_TYPES = ['خطاب ضمان بنكي', 'تأمين نقدي', 'تعهد مقبول'];
+/** طريقة الشراء/الدفع */
+export const PAYMENT_METHODS = ['اعتماد مستندي (LC)', 'تحصيل مستندي', 'تحويل بنكي', 'دفع مقدم'];
 export const GUARANTEE_LABELS = {
   'خطاب ضمان بنكي': 'خطاب ضمان بنكي (LG)',
   'تأمين نقدي': 'تأمين نقدي (أمانات)',
@@ -84,11 +86,12 @@ export function blankShipment() {
 export function blankInbound() {
   return {
     id: '', serialNo: '', certNo: '', year: '', releaseType: '', releaseDate: '', factoryArrival: '',
-    supplierName: '', invoiceNo: '', invoiceDate: '', materialName: '', productType: '', itemName: '',
+    supplierName: '', invoiceNo: '', invoiceDate: '', incoterm: '', paymentMethod: '', materialName: '', productType: '', itemName: '',
     brokerOffice: '', brokerDocsDate: '', bankDocsDate: '',
     invoiceValueForeign: 0, currency: 'USD', exchangeRate: 0, invoiceValueEGP: 0, fxReference: null,
     hsId: '', hsCode: '', dutyRate: 0, vatRate: 0, devRate: 0, otherFees: 0,
     dumpRate: 0, dumpPerTon: 0,
+    dischargeCostForeign: 0, dischargeCurrency: 'USD', dischargeRate: 0, dischargeCostEGP: 0,
     dutyAmount: 0, vatAmount: 0, devAmount: 0, dumpAmount: 0, feesTotal: 0,
     qty: 0, unitPrice: 0, unit: 'طن', customsOffice: '', guaranteeType: GUARANTEE_TYPES[0],
     bankName: '', guaranteeDate: '', guaranteeExpiry: '', guaranteeNo: '', taxValue: 0,
