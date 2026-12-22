@@ -223,7 +223,18 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           feePanel.innerHTML = `${icon('money', 16)}<div class="small muted">اكتب قيمة الفاتورة وسعر التحويل لعرض تفصيل الرسوم.</div>`;
           return;
         }
-        if (amanahEl && !amanahManual) {
+        const tempRelease = String(fieldVal('f_releaseType')) === 'سماح مؤقت';
+        if (amanahEl && !tempRelease) {
+          const prevAmanah = parseNum(amanahEl.value);
+          if (prevAmanah !== 0) {
+            settingAmanah = true;
+            amanahEl.value = '';
+            settingAmanah = false;
+          }
+          f.amanah = 0;
+          f.total = Math.round((f.total - prevAmanah) * 100) / 100;
+        }
+        if (amanahEl && tempRelease && !amanahManual) {
           const auto = Math.round((f.duty + f.vat + f.dump) * 100) / 100;
           const prev = parseNum(amanahEl.value);
           if (prev !== auto) {
@@ -355,6 +366,17 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       if (releaseEl) {
         const sync = () => {
           const on = releaseEl.value === 'سماح مؤقت';
+          if (amanahEl) {
+            const wrap = amanahEl.closest('.field');
+            if (wrap) wrap.style.display = on ? '' : 'none';
+            if (!on && parseNum(amanahEl.value) !== 0) {
+              settingAmanah = true;
+              amanahEl.value = '';
+              settingAmanah = false;
+              amanahManual = false;
+            }
+          }
+          paintFees();
           TEMP_REQUIRED.forEach(({ key }) => {
             const el = modal.root.querySelector(`#f_${key}`);
             if (!el) return;
@@ -809,8 +831,10 @@ export function renderInboundDetail(root, ctx, id) {
             ${String(inb.atpRate === null || inb.atpRate === undefined ? '' : inb.atpRate).trim() !== '' ? `<div><dt>ضريبة أ.ت.ص (${fmtNum(inb.atpRate)}%)</dt><dd>${fmtEGP(fees.atp)}</dd></div>` : ''}
             <div><dt>رسوم أخرى</dt><dd>${fmtEGP(fees.other)}</dd></div>
             <div><dt>الرسوم القطعية</dt><dd>${fmtEGP(fees.flat)}</dd></div>
-            <div><dt>الأمانة</dt><dd>${fmtEGP(fees.amanah)}${fees.amanah && !inb.amanahManual ? ' <span class="muted small">(وارد + قيمة مضافة + إغراق)</span>' : ''}</dd></div>
-            <div><dt>صافي الرسوم القطعية بعد خصم الأمانة</dt><dd>${fmtEGP(fees.flat - fees.amanah)}</dd></div>
+            ${(String(inb.releaseType || '') === 'سماح مؤقت' || fees.amanah)
+              ? `<div><dt>الأمانة</dt><dd>${fmtEGP(fees.amanah)}${fees.amanah && !inb.amanahManual ? ' <span class="muted small">(وارد + قيمة مضافة + إغراق)</span>' : ''}</dd></div>
+            <div><dt>صافي الرسوم القطعية بعد خصم الأمانة</dt><dd>${fmtEGP(fees.flat - fees.amanah)}</dd></div>`
+              : ''}
             ${fees.dump ? `<div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>` : ''}
             ${bandAgreements ? `<div><dt>اتفاقيات تفضيلية</dt><dd>${esc(bandAgreements)}</dd></div>` : ''}
             <div><dt>إجمالي الرسوم</dt><dd><span class="strong">${fmtEGP(fees.total)}</span></dd></div>
