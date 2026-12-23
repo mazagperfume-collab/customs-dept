@@ -178,7 +178,7 @@ export function inboundFields(data = {}) {
     { name: 'invoiceValueForeign', label: 'قيمة الفاتورة بالعملة', type: 'number', step: '0.01' },
     { name: 'dischargeCostForeign', label: 'مصاريف التفريغ بالعملة', type: 'number', step: '0.01', help: 'بنفس عملة الفاتورة، وبتتحول بنفس سعر التحويل.' },
     { name: 'exchangeRate', label: 'سعر التحويل', type: 'number', step: '0.0001', help: 'سعر واحد لقيمة الفاتورة ومصاريف التفريغ مع بعض.' },
-    { name: 'declaredValueView', label: 'القيمة المقر عنها (ج.م)', readonly: true, help: '= (قيمة الفاتورة + مصاريف التفريغ) × سعر التحويل — بتتحسب لوحدها.' },
+    { name: 'declaredValueView', label: 'القيمة المقر عنها (ج.م)', type: 'number', readonly: true, help: '= (قيمة الفاتورة + مصاريف التفريغ) × سعر التحويل — بتتحسب لوحدها.' },
     { name: 'dutyAmount', label: 'ضريبة الوارد (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب من البند الجمركي، وتقدر تعدلها بنفسك.' },
     { name: 'vatAmount', label: 'ضريبة القيمة المضافة (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب من البند الجمركي، وتقدر تعدلها بنفسك.' },
     { name: 'atpAmount', label: 'ضريبة أ.ت.ص (ج.م)', type: 'number', step: '0.01', help: '1% من القيمة المقر عنها، وتقدر تعدلها بنفسك.' },
@@ -186,9 +186,9 @@ export function inboundFields(data = {}) {
     { name: 'dumpPerTon', label: 'رسم الإغراق (ج.م / طن)', type: 'number', step: '0.01', help: 'لو القرار بالمبلغ للطن مش بنسبة.' },
     { name: 'additionalFees', label: 'رسوم أضافية (ج.م)', type: 'number', step: '0.01' },
     { name: 'otherFees', label: 'رسوم أخرى (ج.م)', type: 'number', step: '0.01' },
-    { name: 'grandTotalView', label: 'إجمالى الرسوم الجمركية (ج.م)', readonly: true, help: '= ضريبة الوارد + القيمة المضافة + أ.ت.ص + الإغراق + رسوم أضافية + رسوم أخرى.' },
+    { name: 'grandTotalView', label: 'إجمالى الرسوم الجمركية (ج.م)', type: 'number', readonly: true, help: '= ضريبة الوارد + القيمة المضافة + أ.ت.ص + الإغراق + رسوم أضافية + رسوم أخرى.' },
     { name: 'amanah', label: 'قيمة رسوم الأمانة (ج.م)', type: 'number', step: '0.01', help: '= ضريبة القيمة المضافة + ضريبة الوارد + رسم الإغراق. بتتحسب أوتوماتيك، ولو كتبتها بنفسك بتفضل زي ما هي. في السماح المؤقت بس.' },
-    { name: 'cashDueView', label: 'قيمة الرسوم قطعى (ج.م)', readonly: true, help: '= إجمالى الرسوم الجمركية − قيمة رسوم الأمانة.' },
+    { name: 'cashDueView', label: 'قيمة الرسوم قطعى (ج.م)', type: 'number', readonly: true, help: '= إجمالى الرسوم الجمركية − قيمة رسوم الأمانة.' },
     { name: 'importerName', label: 'المستورد' },
     { name: 'bl', label: 'رقم بوليصة الشحن' },
     { name: 'port', label: 'ميناء الوصول / المنفذ', type: 'select', options: PORTS.filter((p) => p !== 'أخرى'), allowBlank: true, blankLabel: 'اختر الميناء' },
@@ -208,7 +208,7 @@ export function inboundFields(data = {}) {
     { name: 'guaranteeExpiry', label: 'تاريخ انتهاء الضمان', type: 'date', required: true },
     { name: 'guaranteeNo', label: 'رقم خطاب الضمان' },
     { name: 'taxValue', label: 'قيمة الضمان (ج.م)', type: 'number', required: true, step: '0.01' },
-    { name: 'guaranteeGapView', label: 'الفرق بين قيمة الضمان ورسوم الأمانة (ج.م)', readonly: true, help: '= قيمة الضمان − قيمة رسوم الأمانة. لو الأمانة أكبر من الضمان بيظهر بالسالب.' },
+    { name: 'guaranteeGapView', label: 'الفرق بين قيمة الضمان ورسوم الأمانة (ج.م)', type: 'number', readonly: true, help: '= قيمة الضمان − قيمة رسوم الأمانة. لو الأمانة أكبر من الضمان بيظهر بالسالب.' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
   ];
 }
