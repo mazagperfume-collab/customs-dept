@@ -824,6 +824,7 @@ export default {
               items: hasItem ? [item] : []
             };
             serial += 1;
+            cert.rowNo = rowNo;
             const signature = [certNo, year, cert.supplierName, cert.releaseDate, cert.guaranteeNo, cert.taxValue].join('|');
             const existing = bySignature.get(signature);
             if (existing) {
@@ -833,7 +834,17 @@ export default {
             bySignature.set(signature, cert);
             certificates.push(cert);
           });
-          const records = certificates.map((cert) => {
+          // الشهادات اللي موجودة بالفعل بنفس رقم الافراج والسنة والمورد مش هتتكرر.
+          const existingKeys = new Set((ctx.data.inbounds || []).map((record) => [
+            String(record.certNo || '').trim(), String(record.year || '').trim(), String(record.supplierName || '').trim()
+          ].join('|')));
+          const fresh = certificates.filter((cert) => {
+            const key = [String(cert.certNo || '').trim(), String(cert.year || '').trim(), String(cert.supplierName || '').trim()].join('|');
+            if (!existingKeys.has(key)) return true;
+            dropped.push({ rowNo: cert.rowNo, row: { 'رقم الافراج': cert.certNo, 'السنة': cert.year, 'المورد': cert.supplierName }, reason: 'موجود بالفعل في التطبيق (نفس رقم الافراج والسنة والمورد)' });
+            return false;
+          });
+          const records = fresh.map((cert) => {
             const items = cert.items.filter((item) => item.itemName || item.materialType || item.qty);
             const first = items[0] || { itemName: '', materialType: '', productType: '', currency: '', qty: 0, unitPrice: 0, usagePct: 0, wastePct: 0 };
             return {
