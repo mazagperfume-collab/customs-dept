@@ -920,12 +920,10 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>مكتب التخليص</dt><dd>${dash(inb.brokerOffice)}</dd></div>
             <div><dt>استلام المكتب للمستندات</dt><dd>${esc(fmtDate(inb.brokerDocsDate))}</dd></div>
             <div><dt>استلام المستندات من البنك</dt><dd>${esc(fmtDate(inb.bankDocsDate))}</dd></div>
-            <div><dt>قيمة الفاتورة</dt><dd>${fees.foreign ? `${fmtNum(fees.foreign)} ${esc(inb.currency || '')}` : '<span class="muted">—</span>'}</dd></div>
-            <div><dt>سعر التحويل</dt><dd>${inb.exchangeRate ? fmtNum(inb.exchangeRate, 4) : '<span class="muted">—</span>'}</dd></div>
-            <div><dt>القيمة بالمصري</dt><dd>${fmtEGP(fees.egp)}</dd></div>
-            <div><dt>مصاريف التفريغ</dt><dd>${fees.dischargeForeign ? `${fmtNum(fees.dischargeForeign)} ${esc(inb.currency || '')} — ${fmtEGP(fees.discharge)}` : '<span class="muted">—</span>'}</dd></div>
-            <div><dt>القيمة الخاضعة للرسوم = إجمالي المصري للفاتورة والتفريغ</dt><dd><span class="strong">${fmtEGP(fees.base)}</span></dd></div>
             <div><dt>البند الجمركي</dt><dd>${hsCodeText ? `<span class="mono">${esc(hsCodeText)}</span>${hsBand && hsBand.desc ? ` — ${esc(hsBand.desc)}` : ''}${bandExempt ? ` ${pill('معفى', 'ok')}` : ''}` : '<span class="muted">—</span>'}</dd></div>
+            <div><dt>قيمة الفاتورة بالعملة</dt><dd>${fees.foreign ? `${fmtNum(fees.foreign)} ${esc(inb.currency || '')}` : '<span class="muted">—</span>'}</dd></div>
+            <div><dt>مصاريف التفريغ بالعملة</dt><dd>${fees.dischargeForeign ? `${fmtNum(fees.dischargeForeign)} ${esc(inb.currency || '')}` : '<span class="muted">—</span>'}</dd></div>
+            <div><dt>سعر التحويل</dt><dd>${inb.exchangeRate ? fmtNum(inb.exchangeRate, 6) : '<span class="muted">—</span>'}</dd></div>
             <div><dt>القيمة المقر عنها (ج.م)</dt><dd><span class="strong">${fmtEGP(fees.base)}</span></dd></div>
             <div><dt>ضريبة الوارد (${fmtNum(inb.dutyRate)}%)</dt><dd>${bandExempt ? pill('معفى', 'ok') : fmtEGP(fees.duty)}</dd></div>
             <div><dt>ضريبة القيمة المضافة (${fmtNum(inb.vatRate)}%)</dt><dd>${fmtEGP(fees.vat)}</dd></div>
