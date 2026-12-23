@@ -1161,7 +1161,12 @@ export function importModal({ title, help, mapRow, plan = null, onImport, templa
       if (dropBtn) {
         dropBtn.addEventListener('click', () => {
           const keys = [...new Set(dropped.flatMap((d) => Object.keys(d.row || {})))];
-          const rows = [['رقم الصف', 'سبب التخطي', ...keys], ...dropped.map((d) => [d.rowNo || '', d.reason, ...keys.map((k) => (d.row || {})[k] === undefined ? '' : (d.row || {})[k]])];
+          const cellOf = (row, key) => {
+            const value = (row || {})[key];
+            return value === undefined ? '' : value;
+          };
+          const body = dropped.map((item) => [item.rowNo || '', item.reason, ...keys.map((key) => cellOf(item.row, key))]);
+          const rows = [['رقم الصف', 'سبب التخطي', ...keys], ...body];
           const wb = window.XLSX.utils.book_new();
           window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(rows), 'صفوف اتخطت');
           window.XLSX.writeFile(wb, 'صفوف_اتخطت.xlsx');
