@@ -9,7 +9,7 @@ import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS, PORTS,
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast, openModal,
   exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
-  openDocsManager, docsBadges, openDoc, yearOptions, moneyText, downloadDocs, printDocs
+  openDocsManager, docsBadges, openDoc, yearOptions, moneyText, downloadDocs, printDocs, dmyToISO
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
@@ -59,11 +59,13 @@ export const INBOUND_TEMPLATE = {
   filename: 'قالب_بيانات_الوارد.xlsx',
   columns: ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'وصول المصنع', 'أسم المورد', 'رقم الفاتوره',
     'تاريخ الفاتورة', 'نوع الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'سعر الوحدة', 'الجمرك',
+    'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)',
     ...FEE_COLUMNS, ...GUARANTEE_COLUMNS],
   sample: {
     'م': 1, 'رقم الافراج': '00000 / 2026', 'السنة': 2026, 'نوع الافراج': 'سماح مؤقت', 'تاريخ الافراج': '01/03/2026',
     'وصول المصنع': '05/03/2026', 'أسم المورد': 'مورد تجريبي', 'رقم الفاتوره': 'INV-TEST-000',
     'تاريخ الفاتورة': '20/02/2026', 'نوع الخامة': 'خامة تجريبية', 'نوع المنتج': 'منتج تجريبي', 'اسم الصنف': 'صنف تجريبي',
+    'تاريخ تقديم الرقابة': '28/02/2026', 'رقم خطاب الرقابة': 'CTRL-TEST-1', 'نسبة الاستخدام (%)': 80, 'نسبة الهالك (%)': 0.3,
     'الكمية بالطن': 25, 'سعر الوحدة': 1000, 'الجمرك': CUSTOMS_OFFICES[0],
     'نوع الضمان': 'خطاب ضمان بنكي', 'البنك': 'بنك تجريبي', 'تاريخ بدء الضمان': '25/02/2026',
     'تاريخ انتهاء الضمان': '01/03/2027', 'رقم الضمان': 'LG-TEST-000', 'قيمة الضمان': 1000
@@ -209,6 +211,10 @@ export function inboundFields(data = {}) {
     { name: 'guaranteeExpiry', label: 'تاريخ انتهاء الضمان', type: 'date', required: true },
     { name: 'guaranteeNo', label: 'رقم خطاب الضمان' },
     { name: 'taxValue', label: 'قيمة الضمان (ج.م)', type: 'number', required: true, step: '0.01' },
+    { name: 'controlSubDate', label: 'تاريخ تقديم الرقابة', type: 'date' },
+    { name: 'controlLetterNo', label: 'رقم خطاب الرقابة' },
+    { name: 'usagePct', label: 'نسبة الاستخدام (%)', type: 'number', step: '0.01', help: 'نسبة الخامة المستهلكة من وزن الصادر.' },
+    { name: 'wastePct', label: 'نسبة الهالك (%)', type: 'number', step: '0.01' },
     { name: 'guaranteeGapView', label: 'الفرق بين قيمة الضمان ورسوم الأمانة (ج.م)', type: 'number', readonly: true, help: '= قيمة الضمان − قيمة رسوم الأمانة. لو الأمانة أكبر من الضمان بيظهر بالسالب.' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
   ];
@@ -668,7 +674,11 @@ export default {
             guaranteeDate: pick(o, ['تاريخ بدء الضمان', 'تاريخ الضمان', 'guaranteeDate']),
             guaranteeExpiry: pick(o, ['تاريخ انتهاء الضمان', 'guaranteeExpiry']),
             guaranteeNo: pick(o, ['رقم الضمان', 'رقم خطاب الضمان', 'guaranteeNo']),
-            taxValue: parseNum(pick(o, ['قيمة الضمان', 'taxValue']))
+            taxValue: parseNum(pick(o, ['قيمة الضمان', 'taxValue'])),
+            controlSubDate: dmyToISO(pick(o, ['تاريخ تقديم الرقابة', 'controlSubDate'])) || pick(o, ['تاريخ تقديم الرقابة', 'controlSubDate']),
+            controlLetterNo: pick(o, ['رقم خطاب الرقابة', 'controlLetterNo']),
+            usagePct: parseNum(pick(o, ['نسبة الاستخدام (%)', 'نسبة الاستخدام', 'usagePct'])),
+            wastePct: parseNum(pick(o, ['نسبة الهالك (%)', 'نسبة الهالك', 'wastePct']))
           };
         },
         onImport: async (records) => {
@@ -683,7 +693,7 @@ export default {
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
-        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, ...feeRow(i, f), ...guaranteeRow(i, s, f)]);
+        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, fmtDate(i.controlSubDate), i.controlLetterNo || '', parseNum(i.usagePct), parseNum(i.wastePct), ...feeRow(i, f), ...guaranteeRow(i, s, f)]);
       });
       const moneyCols = [];
       const rateCol = 16 + FEE_COLUMNS.indexOf('سعر التحويل');
@@ -923,6 +933,10 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>رقم خطاب الضمان</dt><dd>${dash(inb.guaranteeNo)}</dd></div>
             <div><dt>قيمة الضمان</dt><dd>${fmtEGP(inb.taxValue)}</dd></div>
             <div><dt>الفرق بين قيمة الضمان ورسوم الأمانة</dt><dd>${fmtEGP(parseNum(inb.taxValue) - fees.amanah)}</dd></div>
+            <div><dt>تاريخ تقديم الرقابة</dt><dd>${esc(fmtDate(inb.controlSubDate))}</dd></div>
+            <div><dt>رقم خطاب الرقابة</dt><dd>${esc(inb.controlLetterNo || '—')}</dd></div>
+            <div><dt>نسبة الاستخدام</dt><dd>${parseNum(inb.usagePct) ? `${fmtNum(inb.usagePct)}%` : '—'}</dd></div>
+            <div><dt>نسبة الهالك</dt><dd>${parseNum(inb.wastePct) ? `${fmtNum(inb.wastePct)}%` : '—'}</dd></div>
             <div><dt>المسترد من الضمان</dt><dd>${fmtEGP(s.exportedGuaranteeValue)}</dd></div>
             <div><dt>نهاية مهلة التسوية</dt><dd>${esc(fmtDate(s.settlementDue))}</dd></div>
           </dl>
