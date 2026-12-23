@@ -1126,6 +1126,23 @@ export function importModal({ title, help, mapRow, plan = null, onImport, templa
     tplBtn.addEventListener('click', () => downloadTemplate(template.filename, template.columns, template.sample));
   }
 
+  const bindDrop = (host, droppedRows) => {
+    const dropBtn = host.querySelector('[data-drop]');
+    if (!dropBtn || !droppedRows.length) return;
+    dropBtn.addEventListener('click', () => {
+      const keys = [...new Set(droppedRows.flatMap((d) => Object.keys(d.row || {})))];
+      const cellOf = (row, key) => {
+        const value = (row || {})[key];
+        return value === undefined ? '' : value;
+      };
+      const body = droppedRows.map((item) => [item.rowNo || '', item.reason, ...keys.map((key) => cellOf(item.row, key))]);
+      const rows = [['رقم الصف', 'سبب التخطي', ...keys], ...body];
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(rows), 'صفوف اتخطت');
+      window.XLSX.writeFile(wb, 'صفوف_اتخطت.xlsx');
+    });
+  };
+
   modal.root.querySelector('#imp-file').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
@@ -1143,8 +1160,14 @@ export function importModal({ title, help, mapRow, plan = null, onImport, templa
         dropped = objects.filter((o) => !mapRow(o)).map((o) => ({ row: o, reason: 'صف غير مفهوم' }));
       }
       if (!records.length) {
-        preview.innerHTML = `<div style="color:#a9202d;white-space:pre-line">لم أتعرف على أي صف صالح في الملف. تأكد أن فيه صف عناوين (زي رقم الافراج والكمية).</div>`;
+        preview.innerHTML = dropped.length
+          ? `<div style="color:#a9202d;white-space:pre-line">مفيش صفوف جديدة تتضاف. اتخطى ${dropped.length} صف:
+              ${dropped.slice(0, 6).map((d) => `• صف ${d.rowNo || ''}: ${esc(d.reason)}`).join('\n')}
+              ${dropped.length > 6 ? `\n… و${dropped.length - 6} صف كمان.` : ''}</div>
+              <button class="btn btn-ghost btn-sm" type="button" data-drop>تنزيل الصفوف اللي اتخطت</button>`
+          : `<div style="color:#a9202d;white-space:pre-line">لم أتعرف على أي صف صالح في الملف. تأكد أن فيه صف عناوين (زي رقم الافراج والكمية).</div>`;
         runBtn.disabled = true;
+        bindDrop(preview, dropped);
         return;
       }
       const headers = Object.keys(objects[0] || {}).slice(0, 8).join(' | ');
@@ -1157,21 +1180,7 @@ export function importModal({ title, help, mapRow, plan = null, onImport, templa
       preview.innerHTML = `قرأت <b>${objects.length}</b> صف من ورقة «${esc(read.sheet)}»${read.sheetCount > 1 ? ` (الملف فيه ${read.sheetCount} ورقة، ودي اللي فيها بيانات أكتر)` : ''}.
         هيتعمل <b>${records.length}</b> شهادة/سجل.
         <div class="muted" style="margin-top:6px">الأعمدة: ${esc(headers)}</div>${droppedNote}`;
-      const dropBtn = preview.querySelector('[data-drop]');
-      if (dropBtn) {
-        dropBtn.addEventListener('click', () => {
-          const keys = [...new Set(dropped.flatMap((d) => Object.keys(d.row || {})))];
-          const cellOf = (row, key) => {
-            const value = (row || {})[key];
-            return value === undefined ? '' : value;
-          };
-          const body = dropped.map((item) => [item.rowNo || '', item.reason, ...keys.map((key) => cellOf(item.row, key))]);
-          const rows = [['رقم الصف', 'سبب التخطي', ...keys], ...body];
-          const wb = window.XLSX.utils.book_new();
-          window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(rows), 'صفوف اتخطت');
-          window.XLSX.writeFile(wb, 'صفوف_اتخطت.xlsx');
-        });
-      }
+      bindDrop(preview, dropped);
       runBtn.disabled = false;
     } catch (err) {
       preview.innerHTML = `<div style="color:#a9202d;white-space:pre-line">${esc(err.message || 'تعذر قراءة الملف')}</div>`;
