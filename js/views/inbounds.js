@@ -685,10 +685,11 @@ export default {
         rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, ...feeRow(i, f), ...guaranteeRow(i, s, f)]);
       });
       const moneyCols = [];
-      for (let c = 0; c < FEE_COLUMNS.length; c += 1) moneyCols.push(16 + c);
+      const rateCol = 16 + FEE_COLUMNS.indexOf('سعر التحويل');
+      for (let c = 0; c < FEE_COLUMNS.length; c += 1) if (16 + c !== rateCol) moneyCols.push(16 + c);
       const gStart = 16 + FEE_COLUMNS.length;
       moneyCols.push(gStart + 5, gStart + 6, gStart + 8); // قيمة الضمان، المتبقى من الضمان، الفرق
-      exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows, moneyCols }]);
+      exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows, moneyCols, colFormats: { [rateCol]: '#,##0.0000' } }]);
     }
   },
 

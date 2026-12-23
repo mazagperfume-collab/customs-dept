@@ -615,13 +615,15 @@ export function exportXLSX(filename, sheets) {
     const ws = window.XLSX.utils.aoa_to_sheet(sheet.rows);
     // خلايا المبالغ بتفضل أرقام حقيقية وبصيغة عرض #,##0.00
     const moneyCols = Array.isArray(sheet.moneyCols) ? sheet.moneyCols : [];
-    if (moneyCols.length) {
+    const colFormats = sheet.colFormats || {};
+    if (moneyCols.length || Object.keys(colFormats).length) {
       Object.keys(ws).forEach((key) => {
         if (key.charAt(0) === '!') return;
         const cell = ws[key];
         if (!cell || typeof cell.v !== 'number') return;
         const pos = window.XLSX.utils.decode_cell(key);
-        if (moneyCols.indexOf(pos.c) !== -1) cell.z = '#,##0.00';
+        if (Object.prototype.hasOwnProperty.call(colFormats, pos.c)) cell.z = colFormats[pos.c];
+        else if (moneyCols.indexOf(pos.c) !== -1) cell.z = '#,##0.00';
       });
     }
     const widths = (sheet.rows[0] || []).map((_, i) => ({
