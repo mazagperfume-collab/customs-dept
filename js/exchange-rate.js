@@ -100,6 +100,10 @@ export function bindCertificateRate(root, record) {
   }
 
   use.addEventListener('click', apply);
+  // لو السعر جاي من المرجع، أول ما يدخل الخانة يتحدد كله عشان الكتابة تستبدله.
+  field.addEventListener('focus', () => {
+    if (applied && field.value !== '' && Number(field.value) === applied.rate && typeof field.select === 'function') field.select();
+  });
   field.addEventListener('input', () => {
     if (applied?.currency === currencyValue() && field.value !== '' && Number(field.value) === applied.rate) return;
     applied = null;
