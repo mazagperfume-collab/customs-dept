@@ -791,7 +791,7 @@ export function renderInboundDetail(root, ctx, id) {
   const hsCodeText = String(inb.hsCode || (hsBand && hsBand.num) || '').trim();
   const bandExempt = Boolean(hsCodeText || inb.hsId) && parseNum(inb.dutyRate) === 0;
   const bandAgreements = hsBand ? agreementsSummary(hsBand) : '';
-  const docNear = (a, b) => Math.abs(parseNum(a) - parseNum(b)) <= 0.05;
+  const docNear = (a, b) => Math.abs(parseNum(a) - parseNum(b)) <= 1;
   const docRows = [];
   const docRow = (label, docVal, appVal, money = true) => {
     if (parseNum(docVal) === 0) return;
