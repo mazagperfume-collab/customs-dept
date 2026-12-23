@@ -176,31 +176,6 @@ export function inboundFields(data = {}) {
     { name: 'guaranteeExpiry', label: 'تاريخ انتهاء الضمان', type: 'date', required: true },
     { name: 'guaranteeNo', label: 'رقم خطاب الضمان' },
     { name: 'taxValue', label: 'قيمة الضمان (ج.م)', type: 'number', required: true, step: '0.01' },
-    { type: 'note', label: 'مطابقة مستند الجمرك', help: 'اكتب أرقام مستند الجمرك هنا بنفس الترتيب، والتطبيق يعرض جنبها اللي حاسبه ويقولك مطابق ولا فيه فرق. كله اختياري.' },
-    { name: 'docInvoiceValueForeign', label: 'قيمة الفاتورة بالعملة (28)', type: 'number', step: '0.01' },
-    { name: 'docDischargeForeign', label: 'مصاريف التفريغ بالعملة (31)', type: 'number', step: '0.01' },
-    { name: 'docRate', label: 'سعر التحويل (25)', type: 'number', step: '0.000001' },
-    { name: 'docDeclaredValue', label: 'القيمة المقر عنها (27)', type: 'number', step: '0.01' },
-    { name: 'docDuty', label: 'ضريبة الوارد (33)', type: 'number', step: '0.01' },
-    { name: 'docVat', label: 'ضريبة القيمة المضافة (33)', type: 'number', step: '0.01' },
-    { name: 'docAtp', label: 'ضريبة أ.ت.ص (33)', type: 'number', step: '0.01' },
-    { name: 'docDump', label: 'رسم الإغراق (33)', type: 'number', step: '0.01' },
-    { name: 'docAdditionalFees', label: 'رسوم أضافية (36)', type: 'number', step: '0.01' },
-    { name: 'docOther', label: 'رسوم أخرى (33)', type: 'number', step: '0.01' },
-    { name: 'docTotal', label: 'إجمالى الرسوم الجمركية (38)', type: 'number', step: '0.01' },
-    { name: 'docAmanah', label: 'قيمة رسوم الأمانة (37)', type: 'number', step: '0.01' },
-    { name: 'docCash', label: 'قيمة الرسوم قطعى (37)', type: 'number', step: '0.01' },
-    { name: 'docContractRef', label: 'م. التعاقد (31)', placeholder: 'التخريج 2350 دولار أمريكي' },
-    { name: 'docTariffDate', label: 'تاريخ التعريفة (26)', placeholder: '15/12/2026 12:41' },
-    { name: 'docPayDate', label: 'تاريخ السداد (35)', placeholder: '12/12/2026' },
-    { name: 'docPaymentMethodText', label: 'طريقة السداد (39)', placeholder: 'تغطية رسم أمانة / سداد إلكتروني' },
-    { name: 'docVouchers', label: 'قسائم السداد (40)', placeholder: '152850, 152849' },
-    { name: 'docItemQtyKg', label: 'الكمية كجم (32)', type: 'number', step: '0.01' },
-    { name: 'docItemWeightKg', label: 'الوزن كجم (32)', type: 'number', step: '0.01' },
-    { name: 'docItemOrigin', label: 'المنشأ (32)', placeholder: 'الولايات المتحدة الأمريكية' },
-    { name: 'docItemAgreement', label: 'الاتفاقية (32)', placeholder: 'النظام الأساسي' },
-    { name: 'docItemUsage', label: 'الاستخدام (32)', placeholder: 'انتاجي سلعي' },
-    { name: 'docItemDesc', label: 'وصف الصنف (32)', placeholder: 'PVC GRADE 190F' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
   ];
 }
@@ -809,67 +784,6 @@ export function renderInboundDetail(root, ctx, id) {
   const hsCodeText = String(inb.hsCode || (hsBand && hsBand.num) || '').trim();
   const bandExempt = Boolean(hsCodeText || inb.hsId) && parseNum(inb.dutyRate) === 0;
   const bandAgreements = hsBand ? agreementsSummary(hsBand) : '';
-  const docNear = (a, b) => Math.abs(parseNum(a) - parseNum(b)) <= 1;
-  const docRows = [];
-  const docRow = (label, docVal, appVal, money = true) => {
-    if (parseNum(docVal) === 0) return;
-    const diff = parseNum(docVal) - parseNum(appVal);
-    docRows.push({
-      label,
-      doc: money ? fmtEGP(docVal) : fmtNum(docVal),
-      app: money ? fmtEGP(appVal) : fmtNum(appVal),
-      state: docNear(docVal, appVal) ? pill('مطابق', 'ok') : pill(`فرق ${fmtNum(diff)}`, 'danger')
-    });
-  };
-  docRow('قيمة الفاتورة بالعملة (28)', inb.docInvoiceValueForeign, fees.foreign, false);
-  docRow('مصاريف التفريغ بالعملة (31)', inb.docDischargeForeign, fees.dischargeForeign, false);
-  docRow('سعر التحويل (25)', inb.docRate, fees.rate, false);
-  docRow('القيمة المقر عنها (27)', inb.docDeclaredValue, fees.base);
-  docRow('ضريبة الوارد (33)', inb.docDuty, fees.duty);
-  docRow('ضريبة القيمة المضافة (33)', inb.docVat, fees.vat);
-  docRow('ضريبة أ.ت.ص (33)', inb.docAtp, fees.atp);
-  docRow('رسم الإغراق (33)', inb.docDump, fees.dump);
-  docRow('رسوم أضافية (36)', inb.docAdditionalFees, fees.additional);
-  docRow('رسوم أخرى (33)', inb.docOther, fees.other);
-  docRow('إجمالى الرسوم الجمركية (38)', inb.docTotal, fees.grandTotal);
-  docRow('قيمة رسوم الأمانة (37)', inb.docAmanah, fees.amanah);
-  docRow('قيمة الرسوم قطعى (37)', inb.docCash, fees.cashDue);
-  const docMatched = docRows.filter((r) => r.state.includes('مطابق')).length;
-  const docInfo = [
-    ['م. التعاقد (31)', inb.docContractRef],
-    ['تاريخ التعريفة (26)', inb.docTariffDate],
-    ['تاريخ السداد (35)', inb.docPayDate],
-    ['طريقة السداد (39)', inb.docPaymentMethodText],
-    ['قسائم السداد (40)', inb.docVouchers],
-    ['الكمية كجم (32)', inb.docItemQtyKg ? fmtNum(inb.docItemQtyKg) : ''],
-    ['الوزن كجم (32)', inb.docItemWeightKg ? fmtNum(inb.docItemWeightKg) : ''],
-    ['المنشأ (32)', inb.docItemOrigin],
-    ['الاتفاقية (32)', inb.docItemAgreement],
-    ['الاستخدام (32)', inb.docItemUsage],
-    ['وصف الصنف (32)', inb.docItemDesc]
-  ].filter(([, v]) => String(v === null || v === undefined ? '' : v).trim() !== '');
-  const docCard = (docRows.length || docInfo.length)
-    ? `<div class="card">
-        <div class="card-head">
-          <h2>مطابقة مستند الجمرك</h2>
-          <span class="hint">${docRows.length ? `${docMatched} من ${docRows.length} مطابق` : 'بيانات وصفية بس'}</span>
-        </div>
-        <div class="card-body tight">
-          ${docRows.length ? dataTable({
-            columns: [
-              { label: 'البند', render: (r) => esc(r.label) },
-              { label: 'في المستند', align: 'end', render: (r) => r.doc },
-              { label: 'في التطبيق', align: 'end', render: (r) => r.app },
-              { label: 'الحالة', align: 'end', render: (r) => r.state }
-            ],
-            rows: docRows,
-            empty: 'مفيش بيانات مستند مسجلة'
-          }) : ''}
-          ${docInfo.length ? `<div class="card-body"><dl class="dl">${docInfo.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(String(v))}</dd></div>`).join('')}</dl></div>` : ''}
-        </div>
-      </div>`
-    : '';
-
   const bandDump = hsBand ? dumpLabel(hsBand) : '';
   const allocs = [];
   (data.outbounds || []).forEach((out) => {
@@ -977,7 +891,6 @@ export function renderInboundDetail(root, ctx, id) {
       </div>
     </div>
 
-    ${docCard}
     ${shipmentLinkCard(data, inb)}
     <div class="card">
       <div class="card-head">
