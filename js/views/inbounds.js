@@ -77,7 +77,7 @@ export function invoiceFees(row = {}) {
   const vatAuto = round((base + duty) * (parseNum(row.vatRate) / 100));
   const vat = row.vatManual ? round(parseNum(row.vatAmount)) : vatAuto;
   const dev = round(base * (parseNum(row.devRate) / 100));
-  const atpAuto = round(base * (parseNum(row.atpRate) / 100));
+  const atpAuto = round(base * 0.01); // أ.ت.ص = 1% من القيمة المقر عنها
   const atp = row.atpManual ? round(parseNum(row.atpAmount)) : atpAuto;
   const dumpRate = parseNum(row.dumpRate);
   const dumpPerTon = parseNum(row.dumpPerTon);
@@ -149,7 +149,7 @@ export function inboundFields(data = {}) {
     { name: 'declaredValueView', label: 'القيمة المقر عنها (ج.م)', readonly: true, help: '= (قيمة الفاتورة + مصاريف التفريغ) × سعر التحويل — بتتحسب لوحدها.' },
     { name: 'dutyAmount', label: 'ضريبة الوارد (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب من البند الجمركي، وتقدر تعدلها بنفسك.' },
     { name: 'vatAmount', label: 'ضريبة القيمة المضافة (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب من البند الجمركي، وتقدر تعدلها بنفسك.' },
-    { name: 'atpAmount', label: 'ضريبة أ.ت.ص (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب من البند الجمركي لو مسجل عليها نسبة، وتقدر تعدلها بنفسك.' },
+    { name: 'atpAmount', label: 'ضريبة أ.ت.ص (ج.م)', type: 'number', step: '0.01', help: '1% من القيمة المقر عنها، وتقدر تعدلها بنفسك.' },
     { name: 'dumpRate', label: 'رسم الإغراق %', type: 'number', step: '0.01', help: 'بيتقرأ أوتوماتيك من البند لو مسجل عليه نسبة، وتقدر تعدله أو تكتبه بنفسك.' },
     { name: 'dumpPerTon', label: 'رسم الإغراق (ج.م / طن)', type: 'number', step: '0.01', help: 'لو القرار بالمبلغ للطن مش بنسبة.' },
     { name: 'additionalFees', label: 'رسوم أضافية (ج.م)', type: 'number', step: '0.01' },
@@ -233,7 +233,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   let dutyManual = Boolean(values.dutyManual);
   let vatManual = Boolean(values.vatManual);
   let atpManual = Boolean(values.atpManual);
-  const rates = { duty: parseNum(values.dutyRate), vat: parseNum(values.vatRate), atp: parseNum(values.atpRate) };
+  const rates = { duty: parseNum(values.dutyRate), vat: parseNum(values.vatRate), atp: 1 };
   const autofillFields = Object.keys(inboundFromShipment({}));
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
@@ -959,7 +959,7 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>القيمة المقر عنها (ج.م)</dt><dd><span class="strong">${fmtEGP(fees.base)}</span></dd></div>
             <div><dt>ضريبة الوارد</dt><dd>${bandExempt ? pill('معفى', 'ok') : fmtEGP(fees.duty)}</dd></div>
             <div><dt>ضريبة القيمة المضافة</dt><dd>${fmtEGP(fees.vat)}</dd></div>
-            <div><dt>ضريبة أ.ت.ص (${fmtNum(inb.atpRate)}%)</dt><dd>${fmtEGP(fees.atp)}</dd></div>
+            <div><dt>ضريبة أ.ت.ص</dt><dd>${fmtEGP(fees.atp)}</dd></div>
             <div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>
             <div><dt>رسوم أضافية</dt><dd>${fmtEGP(fees.additional)}</dd></div>
             <div><dt>رسوم أخرى</dt><dd>${fmtEGP(fees.other)}</dd></div>
