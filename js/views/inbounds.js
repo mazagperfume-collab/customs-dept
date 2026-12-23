@@ -21,12 +21,29 @@ import { inboundChanges, SETTLEMENT_FIELDS } from '../inbound-audit.js';
 
 const state = { q: '', year: '', guarantee: '' };
 
+/**
+ * أعمدة الرسوم في تصدير Excel وقالب الاستيراد — بنفس ترتيب البنود في الشاشة.
+ * الأعمدة دي بتتحسب من التطبيق، فالقيم فيها للعرض بس.
+ */
+export const FEE_COLUMNS = [
+  'البند الجمركي', 'العملة', 'قيمة الفاتورة بالعملة', 'مصاريف التفريغ بالعملة', 'سعر التحويل',
+  'القيمة المقر عنها (ج.م)', 'ضريبة الوارد', 'ضريبة القيمة المضافة', 'ضريبة أ.ت.ص', 'رسم الإغراق',
+  'رسوم أضافية', 'رسوم أخرى', 'إجمالى الرسوم الجمركية', 'قيمة رسوم الأمانة', 'قيمة الرسوم قطعى'
+];
+
+export function feeRow(inb, f, s) {
+  return [
+    inb.hsCode, inb.currency, f.foreign, f.dischargeForeign, parseNum(inb.exchangeRate),
+    f.base, f.duty, f.vat, f.atp, f.dump, f.additional, f.other, f.grandTotal, f.amanah, f.cashDue
+  ];
+}
+
 /** أعمدة قالب الاستيراد — نفس أسماء الأعمدة التي يقرأها الاستيراد. */
 export const INBOUND_TEMPLATE = {
   filename: 'قالب_بيانات_الوارد.xlsx',
   columns: ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'وصول المصنع', 'أسم المورد', 'رقم الفاتوره',
     'تاريخ الفاتورة', 'نوع الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'سعر الوحدة', 'الجمرك', 'نوع الضمان',
-    'البنك', 'تاريخ الضمان', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان'],
+    'البنك', 'تاريخ الضمان', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', ...FEE_COLUMNS],
   sample: {
     'م': 1, 'رقم الافراج': '00000 / 2026', 'السنة': 2026, 'نوع الافراج': 'سماح مؤقت', 'تاريخ الافراج': '01/03/2026',
     'وصول المصنع': '05/03/2026', 'أسم المورد': 'مورد تجريبي', 'رقم الفاتوره': 'INV-TEST-000',
@@ -637,11 +654,11 @@ export default {
       });
     }
     if (action === 'export') {
-      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'البند الجمركي', 'قيمة الفاتورة', 'العملة', 'مصاريف التفريغ بالعملة', 'سعر التحويل', 'القيمة المقر عنها', 'ضريبة الوارد', 'القيمة المضافة', 'ضريبة أ.ت.ص', 'رسم الإغراق', 'رسوم أضافية', 'رسوم أخرى', 'إجمالى الرسوم الجمركية', 'قيمة رسوم الأمانة', 'قيمة الرسوم قطعى']];
+      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', ...FEE_COLUMNS]];
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
-        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, GUARANTEE_LABELS[i.guaranteeType] || i.guaranteeType, i.bankName, fmtDate(i.guaranteeExpiry), i.guaranteeNo, parseNum(i.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, i.hsCode, f.foreign, i.currency, f.dischargeForeign, parseNum(i.exchangeRate), f.base, f.duty, f.vat, f.atp, f.dump, f.additional, f.other, f.grandTotal, f.amanah, f.cashDue]);
+        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, GUARANTEE_LABELS[i.guaranteeType] || i.guaranteeType, i.bankName, fmtDate(i.guaranteeExpiry), i.guaranteeNo, parseNum(i.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, ...feeRow(i, f, s)]);
       });
       exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows }]);
     }
