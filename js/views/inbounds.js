@@ -34,14 +34,15 @@ export const FEE_COLUMNS = [
 /** أعمدة الضمان في تصدير Excel وقالب الاستيراد — بتيجي بعد أعمدة الرسوم. */
 export const GUARANTEE_COLUMNS = [
   'نوع الضمان', 'البنك', 'تاريخ بدء الضمان', 'تاريخ انتهاء الضمان', 'رقم الضمان',
-  'قيمة الضمان', 'المتبقى من الضمان', 'المتبقى من الكمية'
+  'قيمة الضمان', 'المتبقى من الضمان', 'المتبقى من الكمية', 'الفرق بين قيمة الضمان ورسوم الأمانة'
 ];
 
-export function guaranteeRow(inb, s) {
+export function guaranteeRow(inb, s, f) {
   return [
     GUARANTEE_LABELS[inb.guaranteeType] || inb.guaranteeType, inb.bankName,
     fmtDate(inb.guaranteeDate), fmtDate(inb.guaranteeExpiry), inb.guaranteeNo,
-    parseNum(inb.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0
+    parseNum(inb.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0,
+    Math.round((parseNum(inb.taxValue) - parseNum(f ? f.amanah : inb.amanah)) * 100) / 100
   ];
 }
 
@@ -207,6 +208,7 @@ export function inboundFields(data = {}) {
     { name: 'guaranteeExpiry', label: 'تاريخ انتهاء الضمان', type: 'date', required: true },
     { name: 'guaranteeNo', label: 'رقم خطاب الضمان' },
     { name: 'taxValue', label: 'قيمة الضمان (ج.م)', type: 'number', required: true, step: '0.01' },
+    { name: 'guaranteeGapView', label: 'الفرق بين قيمة الضمان ورسوم الأمانة (ج.م)', readonly: true, help: '= قيمة الضمان − قيمة رسوم الأمانة. لو الأمانة أكبر من الضمان بيظهر بالسالب.' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
   ];
 }
@@ -308,6 +310,12 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         putView('f_declaredValueView', f.base ? f.base : '');
         putView('f_grandTotalView', f.grandTotal ? f.grandTotal : '');
         putView('f_cashDueView', f.tempRelease ? (f.cashDue ? f.cashDue : '') : '');
+        const gapEl = modal.root.querySelector('#f_guaranteeGapView');
+        if (gapEl) {
+          const taxNow = fieldVal('f_taxValue');
+          const gap = Math.round((parseNum(taxNow) - parseNum(f.amanah)) * 100) / 100;
+          gapEl.value = taxNow === '' ? '' : String(gap);
+        }
         const putAmount = (id, manual, v) => {
           if (manual) return;
           const el = modal.root.querySelector(`#${id}`);
@@ -425,7 +433,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           paintFees();
         });
       }
-      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_devRate', 'f_otherFees', 'f_exemptFees', 'f_inspectFee', 'f_m82Fee', 'f_authFees', 'f_additionalFees', 'f_amanah', 'f_dumpRate', 'f_dumpPerTon', 'f_qty', 'f_dischargeCostForeign'].forEach((id) => {
+      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_devRate', 'f_otherFees', 'f_taxValue', 'f_exemptFees', 'f_inspectFee', 'f_m82Fee', 'f_authFees', 'f_additionalFees', 'f_amanah', 'f_dumpRate', 'f_dumpPerTon', 'f_qty', 'f_dischargeCostForeign'].forEach((id) => {
         const el = modal.root.querySelector(`#${id}`);
         if (!el) return;
         el.addEventListener('input', paintFees);
@@ -521,8 +529,10 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const hsBand = hsDigits
         ? (data.hs || []).find((h) => hsCodeDigits(h.num) === hsDigits || hsCodeDigits(h.code) === hsDigits) || null
         : null;
+      // خانات العرض المحسوبة (…View) مش بتتحفظ في السجل.
+      const cleanVals = Object.fromEntries(Object.entries(vals).filter(([key]) => !key.endsWith('View')));
       const payload = {
-        ...vals,
+        ...cleanVals,
         hsCode: hsDigits ? formatHsCode(hsDigits) : String(vals.hsCode || '').trim(),
         hsId: hsBand ? hsBand.id : '',
         dumpAmount: fees.dump,
@@ -672,7 +682,7 @@ export default {
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
-        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, ...feeRow(i, f), ...guaranteeRow(i, s)]);
+        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, ...feeRow(i, f), ...guaranteeRow(i, s, f)]);
       });
       exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows }]);
     }
@@ -885,6 +895,7 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>تاريخ انتهاء الضمان</dt><dd>${esc(fmtDate(inb.guaranteeExpiry))}</dd></div>
             <div><dt>رقم خطاب الضمان</dt><dd>${dash(inb.guaranteeNo)}</dd></div>
             <div><dt>قيمة الضمان</dt><dd>${fmtEGP(inb.taxValue)}</dd></div>
+            <div><dt>الفرق بين قيمة الضمان ورسوم الأمانة</dt><dd>${fmtEGP(parseNum(inb.taxValue) - fees.amanah)}</dd></div>
             <div><dt>المسترد من الضمان</dt><dd>${fmtEGP(s.exportedGuaranteeValue)}</dd></div>
             <div><dt>نهاية مهلة التسوية</dt><dd>${esc(fmtDate(s.settlementDue))}</dd></div>
           </dl>
