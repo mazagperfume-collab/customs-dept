@@ -55,6 +55,8 @@ async function referenceRate(currency) {
 export function bindCertificateRate(root, record) {
   const field = root.querySelector('#f_exchangeRate');
   const currency = root.querySelector('#f_currency');
+  // شهادات الوارد مالهاش حقل عملة في الرأس (العملة على البنود) — نستخدم عملة السجل.
+  const currencyValue = () => (currency ? currency.value : String(record.currency || 'USD'));
   const info = document.createElement('div');
   info.className = 'help';
   info.setAttribute('role', 'status');
@@ -74,19 +76,19 @@ export function bindCertificateRate(root, record) {
   function apply() {
     if (!offer) return;
     field.value = String(offer.rate);
-    applied = { currency: currency.value, rate: offer.rate, date: offer.date, source: offer.source };
+    applied = { currency: currencyValue(), rate: offer.rate, date: offer.date, source: offer.source };
     manual = false;
     use.hidden = true;
     field.dispatchEvent(new Event('input'));
   }
   function refresh() {
-    const chosen = currency.value;
+    const chosen = currencyValue();
     const n = ++request;
     offer = null;
     use.hidden = true;
     info.textContent = 'جارٍ جلب السعر المرجعي… السعر الرسمي للجمارك ممكن يختلف.';
     referenceRate(chosen).then((entry) => {
-      if (!root.isConnected || n !== request || currency.value !== chosen) return;
+      if (!root.isConnected || n !== request || currencyValue() !== chosen) return;
       offer = entry;
       info.textContent = `مرجعي (Frankfurter): ${entry.rate} ج.م لكل ١ ${chosen}، بتاريخ ${entry.date}${entry.cached ? ' (نسخة محفوظة)' : ''}. مش السعر الرسمي للجمارك.`;
       if (!existing && !manual && !field.value) apply();
@@ -99,19 +101,21 @@ export function bindCertificateRate(root, record) {
 
   use.addEventListener('click', apply);
   field.addEventListener('input', () => {
-    if (applied?.currency === currency.value && field.value !== '' && Number(field.value) === applied.rate) return;
+    if (applied?.currency === currencyValue() && field.value !== '' && Number(field.value) === applied.rate) return;
     applied = null;
     manual = true;
     if (offer) use.hidden = field.value !== '' && Number(field.value) === offer.rate;
   });
-  currency.addEventListener('change', () => {
-    applied = null;
-    // لا تستخدم سعر العملة القديمة مع العملة الجديدة؛ يمكن كتابة السعر أو اختياره.
-    field.value = '';
-    field.dispatchEvent(new Event('input'));
-    manual = false;
-    refresh();
-  });
+  if (currency) {
+    currency.addEventListener('change', () => {
+      applied = null;
+      // لا تستخدم سعر العملة القديمة مع العملة الجديدة؛ يمكن كتابة السعر أو اختياره.
+      field.value = '';
+      field.dispatchEvent(new Event('input'));
+      manual = false;
+      refresh();
+    });
+  }
   refresh();
-  return () => applied?.currency === currency.value && Number(field.value) === applied.rate ? applied : null;
+  return () => (applied?.currency === currencyValue() && Number(field.value) === applied.rate ? applied : null);
 }
