@@ -411,7 +411,11 @@ export default {
     }
     const data = ctx.data;
     const rows = filtered(data);
-    const years = [...new Set((data.outbounds || []).map((o) => String(o.year)).filter(Boolean))].sort();
+    const years = [...new Set([
+      ...(data.outbounds || []).map((o) => String(o.year)),
+      state.year,
+      String((data.settings || {}).workYear || '')
+    ].filter(Boolean))].sort((a, b) => Number(b) - Number(a));
     const totals = rows.reduce((acc, o) => {
       const split = refundBreakdown(o.allocations, data.inbounds);
       acc.qty += (o.items || []).reduce((s, i) => s + parseNum(i.qty), 0);

@@ -705,7 +705,11 @@ export default {
     }
     const data = ctx.data;
     const rows = filtered(data);
-    const years = [...new Set((data.inbounds || []).map((i) => String(i.year)).filter(Boolean))].sort();
+    const years = [...new Set([
+      ...(data.inbounds || []).map((i) => String(i.year)),
+      state.year,
+      String((data.settings || {}).workYear || '')
+    ].filter(Boolean))].sort((a, b) => Number(b) - Number(a));
 
     root.innerHTML = `
       <div class="card">
