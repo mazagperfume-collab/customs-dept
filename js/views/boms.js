@@ -143,7 +143,7 @@ export default {
         { label: 'كود المنتج', render: (r) => `<span class="strong">${esc(r.prodCode || '—')}</span>` },
         { label: 'اسم المنتج التام', render: (r) => esc(r.prodName || '—') },
         { label: 'نوع المنتج', render: (r) => esc(r.productType || '—') },
-        { label: 'الخامة المستوردة', render: (r) => esc(r.materialName || '—') },
+
         { label: 'نسبة الاستهلاك %', align: 'end', render: (r) => (r.consumptionPct ? fmtNum(r.consumptionPct) : dash('')) },
         { label: 'نسبة الهالك %', align: 'end', render: (r) => fmtNum(r.wastePct) },
         { label: 'إجمالي الاستهلاك / طن منتج', align: 'end', render: (r) => fmtQty(r.consumptionPct ? (Number(r.consumptionPct) / 100) * (1 + Number(r.wastePct) / 100) : r.totalQtyPerUnit) },

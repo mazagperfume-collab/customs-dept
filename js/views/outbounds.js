@@ -22,8 +22,7 @@ const state = { q: '', year: '', yearSource: '' };
  */
 export const OUTBOUND_COLUMNS = [
   'رقم الصادر', 'السنة', 'تاريخ التصدير', 'العميل',
-  'نوع المنتج', 'كود المنتج', 'اسم الصنف', 'الكمية المصدرة بالطن',
-  'نسبة استخدام الخامة (%)', 'الكمية المستخدمة من الخامة (طن)'
+  'نوع المنتج', 'كود المنتج', 'اسم الصنف', 'الكمية المصدرة بالطن'
 ];
 
 /** قالب الاستيراد: صف مثال واحد من أصنافه ومواده المسجلة، مكتوب عليه أنه يُمسح. */
@@ -44,9 +43,7 @@ export function outboundTemplate(ctx) {
       'نوع المنتج': bom ? (bom.productType || '') : 'نوع تجريبي',
       'كود المنتج': bom ? bom.prodCode : 'PROD-TEST',
       'اسم الصنف': bom ? (bom.prodName || '') : 'صنف تجريبي',
-      'الكمية المصدرة بالطن': qty,
-      'نسبة استخدام الخامة (%)': bom ? `${bom.materialName}: ${pct}%` : 'خامة تجريبية: 80%',
-      'الكمية المستخدمة من الخامة (طن)': Math.round(qty * pct) / 100
+      'الكمية المصدرة بالطن': qty
     }
   };
 }
@@ -159,7 +156,6 @@ export function openOutboundForm(ctx, values = {}) {
         <td>${esc(s.prodName)}</td>
         <td class="num">${fmtQty(s.exportQty)}</td>
         <td>${s.valid ? pill('مغطى بالكامل', 'ok') : pill('عجز في الرصيد', 'danger')}</td>
-        <td class="small">${s.materials.map((m) => `${esc(m.materialName)}: ${fmtQty(m.requiredTotal)} طن${m.shortage > 0.0001 ? ` (عجز ${fmtQty(m.shortage)})` : ''}`).join('<br>') || '—'}</td>
       </tr>`).join('');
     const split = refundBreakdown(result.allocations, data.inbounds);
     previewEl.innerHTML = `
@@ -167,7 +163,7 @@ export function openOutboundForm(ctx, values = {}) {
         <div>${result.valid ? 'الكميات متاحة والتسوية سليمة.' : 'الكميات غير كافية: التسوية هتخصم من أقدم شهادات الوارد، والباقي لازم يتغطى.'}</div>
       </div>
       <div class="table-wrap"><table class="data">
-        <thead><tr><th>الصنف</th><th class="num">الكمية (طن)</th><th>التغطية</th><th>الخامات المطلوبة</th></tr></thead>
+        <thead><tr><th>الصنف</th><th class="num">الكمية (طن)</th><th>التغطية</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
       <div class="row" style="margin-top:10px">
@@ -339,7 +335,7 @@ export function openOutboundImport(ctx) {
           sim.itemSummaries.filter((s) => !s.valid).forEach((s) => {
             const mats = s.materials.filter((m) => m.shortage > 0.0001);
             const detail = mats.length
-              ? mats.map((m) => `الخامة ${m.materialName}: عجز ${fmtQty(m.shortage)} طن`).join('، ')
+              ? `عجز في رصيد الخامة: ${fmtQty(mats.reduce((n, m) => n + (m.shortage || 0), 0))} طن`
               : (s.error || 'الرصيد غير كافٍ');
             shortages.push(`الشهادة ${g.certNo} (الصفوف ${g.rows.join('، ')}): الصنف ${s.prodName || s.prodCode} — ${detail}.`);
           });
@@ -578,7 +574,6 @@ function renderOutboundDetail(root, ctx, id) {
           columns: [
             { label: 'شهادة الوارد', render: (r) => `<a href="#/inbounds/${esc(r.inboundId)}" class="strong">${esc(r.inboundCertNo || '—')}</a>` },
             { label: 'تاريخ الإفراج', render: (r) => esc(fmtDate(r.releaseDate)) },
-            { label: 'الخامة', render: (r) => esc(r.materialName || '—') },
             { label: 'الصنف', render: (r) => esc(r.itemProdName || '—') },
             { label: 'استهلاك صافي', align: 'end', render: (r) => fmtQty(r.netUsed) },
             { label: 'هالك', align: 'end', render: (r) => fmtQty(r.wasteUsed) },
