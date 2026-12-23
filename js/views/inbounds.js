@@ -758,11 +758,28 @@ export default {
         title: 'استيراد شهادات وارد من Excel',
         template: INBOUND_TEMPLATE,
         help: 'الصف الأول لازم يكون فيه العناوين: رقم الافراج، السنة، تاريخ الافراج، المورد، نوع الخامة، نوع المنتج، اسم الصنف، العملة، الكمية بالطن، سعر الوحدة بالعملة، نسبة الاستخدام، نسبة الهالك، الجمرك، نوع الضمان، البنك، تاريخ بدء الضمان، تاريخ انتهاء الضمان، رقم الضمان، قيمة الضمان. كل سطر = بند، والسطور اللي بنفس رقم الافراج تتجمع في شهادة واحدة. الملفات القديمة (سطر واحد لكل شهادة) بتتقرأ عادي.',
-        mapRow: (o) => {
+        mapRow: (() => {
+          // ملف التصدير بيكتب خانات الشهادة في أول سطر بس؛ السطور اللي بعده بنود لنفس الشهادة.
+          let lastCert = null;
+          const readItem = (o) => ({
+            materialType: pick(o, ['نوع الخامة', 'الخامة', 'materialType', 'materialName']),
+            productType: pick(o, ['نوع المنتج', 'productType']),
+            itemName: pick(o, ['اسم الصنف', 'الصنف', 'itemName']),
+            currency: pick(o, ['العملة', 'currency']),
+            qty: parseNum(pick(o, ['الكمية بالطن', 'الكمية', 'qty'])),
+            unitPrice: parseNum(pick(o, ['سعر الوحدة بالعملة', 'سعر الوحدة', 'unitPrice'])),
+            usagePct: parseNum(pick(o, ['نسبة الاستخدام (%)', 'نسبة الاستخدام', 'usagePct'])),
+            wastePct: parseNum(pick(o, ['نسبة الهالك (%)', 'نسبة الهالك', 'wastePct']))
+          });
+          return (o) => {
           const certNo = pick(o, ['رقم الافراج', 'رقم الإفراج', 'رقم الشهادة', 'certNo']);
-          if (!certNo) return null;
+          if (!certNo) {
+            const item = readItem(o);
+            if (!lastCert || (!item.itemName && !item.qty)) return null;
+            return { ...lastCert, ...item };
+          }
           const release = pick(o, ['تاريخ الافراج', 'تاريخ الإفراج', 'releaseDate']);
-          return {
+          const row = {
             serialNo: parseNum(pick(o, ['م', 'المسلسل', 'serialNo'])) || '',
             certNo,
             year: pick(o, ['السنة', 'year']) || (release ? release.slice(0, 4) : ''),
@@ -791,7 +808,10 @@ export default {
             usagePct: parseNum(pick(o, ['نسبة الاستخدام (%)', 'نسبة الاستخدام', 'usagePct'])),
             wastePct: parseNum(pick(o, ['نسبة الهالك (%)', 'نسبة الهالك', 'wastePct']))
           };
-        },
+          lastCert = row;
+          return row;
+          };
+        })(),
         onImport: async (records) => {
           // كل سطر في الملف = بند؛ السطور اللي بنفس رقم الافراج والسنة تتجمع في شهادة واحدة.
           const groups = new Map();
