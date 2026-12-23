@@ -9,7 +9,7 @@ import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS, PORTS,
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast, openModal,
   exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
-  openDocsManager, docsBadges, openDoc, yearOptions
+  openDocsManager, docsBadges, openDoc, yearOptions, moneyText
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
@@ -307,19 +307,19 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           const el = modal.root.querySelector(`#${id}`);
           if (el && el.value !== String(v)) el.value = String(v);
         };
-        putView('f_declaredValueView', f.base ? f.base : '');
-        putView('f_grandTotalView', f.grandTotal ? f.grandTotal : '');
-        putView('f_cashDueView', f.tempRelease ? (f.cashDue ? f.cashDue : '') : '');
+        putView('f_declaredValueView', f.base ? moneyText(f.base) : '');
+        putView('f_grandTotalView', f.grandTotal ? moneyText(f.grandTotal) : '');
+        putView('f_cashDueView', f.tempRelease ? (f.cashDue ? moneyText(f.cashDue) : '') : '');
         const gapEl = modal.root.querySelector('#f_guaranteeGapView');
         if (gapEl) {
           const taxNow = fieldVal('f_taxValue');
           const gap = Math.round((parseNum(taxNow) - parseNum(f.amanah)) * 100) / 100;
-          gapEl.value = taxNow === '' ? '' : String(gap);
+          gapEl.value = taxNow === '' ? '' : moneyText(gap);
         }
         const putAmount = (id, manual, v) => {
           if (manual) return;
           const el = modal.root.querySelector(`#${id}`);
-          if (el && parseNum(el.value) !== v) el.value = v ? String(v) : '';
+          if (el && parseNum(el.value) !== v) el.value = v ? moneyText(v) : '';
         };
         putAmount('f_dutyAmount', dutyManual, f.duty);
         putAmount('f_vatAmount', vatManual, f.vat);
@@ -684,7 +684,11 @@ export default {
         const f = invoiceFees(i);
         rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, ...feeRow(i, f), ...guaranteeRow(i, s, f)]);
       });
-      exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows }]);
+      const moneyCols = [];
+      for (let c = 0; c < FEE_COLUMNS.length; c += 1) moneyCols.push(16 + c);
+      const gStart = 16 + FEE_COLUMNS.length;
+      moneyCols.push(gStart + 5, gStart + 6, gStart + 8); // قيمة الضمان، المتبقى من الضمان، الفرق
+      exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows, moneyCols }]);
     }
   },
 

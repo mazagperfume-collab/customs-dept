@@ -262,9 +262,25 @@ function control(field, value) {
   if (field.type === 'checkbox') {
     return `<label class="check-row"><input type="checkbox" ${common} ${v ? 'checked' : ''}> ${esc(field.checkboxLabel || field.label)}</label>`;
   }
+  if (isMoneyField(field)) {
+    return `<input class="input num" type="text" inputmode="decimal" dir="ltr" autocomplete="off" ${common} data-money value="${esc(moneyText(v))}" ${field.readonly ? 'readonly' : ''} placeholder="${esc(field.placeholder || '')}">`;
+  }
   const type = field.type === 'number' ? 'number' : field.type === 'tel' ? 'tel' : 'text';
   const step = field.type === 'number' ? `step="${field.step || 'any'}"` : '';
   return `<input class="input" type="${type}" ${common} ${step} value="${esc(v)}" ${field.readonly ? 'readonly' : ''} placeholder="${esc(field.placeholder || '')}" ${field.inputmode ? `inputmode="${field.inputmode}"` : ''}>`;
+}
+
+/** حقول المبالغ: تظهر بفاصل آلاف وخانتين عشريتين. */
+export function isMoneyField(field) {
+  return field && field.type === 'number' && /ج\.م|بالعملة/.test(String(field.label || ''));
+}
+
+export function moneyText(v) {
+  const raw = String(v === null || v === undefined ? '' : v).trim();
+  if (raw === '') return '';
+  const n = Number(raw.replace(/[^\d.\-]/g, ''));
+  if (!Number.isFinite(n)) return raw;
+  return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export function fieldsHTML(fields, values = {}) {
@@ -354,6 +370,12 @@ export function formModal({ title, fields, values = {}, submitLabel = 'حفظ', 
   if (onReady) onReady(m);
   return m;
 }
+
+document.addEventListener('focusout', (event) => {
+  const el = event.target;
+  if (!el || !el.matches || !el.matches('input[data-money]')) return;
+  el.value = moneyText(el.value);
+});
 
 /* -------------------------------- الجداول -------------------------------- */
 
@@ -591,6 +613,17 @@ export function exportXLSX(filename, sheets) {
   const wb = window.XLSX.utils.book_new();
   sheets.forEach((sheet) => {
     const ws = window.XLSX.utils.aoa_to_sheet(sheet.rows);
+    // خلايا المبالغ بتفضل أرقام حقيقية وبصيغة عرض #,##0.00
+    const moneyCols = Array.isArray(sheet.moneyCols) ? sheet.moneyCols : [];
+    if (moneyCols.length) {
+      Object.keys(ws).forEach((key) => {
+        if (key.charAt(0) === '!') return;
+        const cell = ws[key];
+        if (!cell || typeof cell.v !== 'number') return;
+        const pos = window.XLSX.utils.decode_cell(key);
+        if (moneyCols.indexOf(pos.c) !== -1) cell.z = '#,##0.00';
+      });
+    }
     const widths = (sheet.rows[0] || []).map((_, i) => ({
       wch: Math.min(38, Math.max(10, ...sheet.rows.map((r) => String(r[i] === undefined ? '' : r[i]).length + 2)))
     }));

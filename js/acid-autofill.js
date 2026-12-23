@@ -1,5 +1,6 @@
 /** لا تغيّر قيم أدخلها المستخدم، حتى لو مسح بنفسه قيمة كان النظام قد ملأها. */
 import { toISODate } from './store.js';
+import { moneyText } from './ui.js';
 
 const clean = (value) => String(value ?? '').trim();
 const date = (value) => toISODate(clean(value));
@@ -88,7 +89,7 @@ export function bindAcidAutofill(root, fields, initial = {}, initiallyManual = [
       if (input.tagName === 'SELECT' && value && !Array.from(input.options).some((opt) => opt.value === value)) {
         input.add(new Option(value,value));
       }
-      input.value = value;
+      input.value = input.hasAttribute('data-money') ? moneyText(value) : value;
       if (input.value) auto.set(key,input.value); else auto.delete(key);
       show(key,input.value);
     }
