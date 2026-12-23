@@ -185,19 +185,19 @@ function openCertForm(ctx, values = {}) {
       </div>
       <div class="field" style="flex:1;min-width:90px">
         <label>الكمية (طن)</label>
-        <input data-f="netTon" type="number" step="0.001" value="${item.netTon || ''}">
+        <input data-f="netTon" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="${item.netTon || ''}">
       </div>
       <div class="field" style="flex:1;min-width:110px">
         <label>القيمة بالعملة</label>
-        <input data-f="totalForeign" type="number" step="0.01" value="${item.totalForeign || ''}">
+        <input data-f="totalForeign" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="${item.totalForeign || ''}">
       </div>
       <div class="field" style="flex:1;min-width:90px">
         <label>مكون محلي %</label>
-        <input data-f="localPercent" type="number" step="0.01" value="${item.localPercent || ''}">
+        <input data-f="localPercent" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="${item.localPercent || ''}">
       </div>
       <div class="field" style="flex:1;min-width:90px">
         <label>دعم %</label>
-        <input data-f="supportPercent" type="number" step="0.01" value="${item.supportPercent || ''}">
+        <input data-f="supportPercent" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="${item.supportPercent || ''}">
       </div>
       <div class="field" style="flex:1;min-width:110px">
         <label>القيمة (ج.م)</label>

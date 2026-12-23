@@ -127,7 +127,7 @@ export function openSetupWizard({ store, onDone }) {
         <div class="field"><label for="setup-cur">العملة الافتراضية</label>
           <select id="setup-cur">${CURRENCIES.map((c) => `<option value="${esc(c)}" ${(settings.defaultCurrency || 'USD') === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
         </div>
-        <div class="field"><label for="setup-vat">القيمة المضافة الافتراضية %</label><input id="setup-vat" type="number" step="0.01" value="${esc(settings.defaultVat === undefined ? 14 : settings.defaultVat)}"></div>
+        <div class="field"><label for="setup-vat">القيمة المضافة الافتراضية %</label><input id="setup-vat" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="${esc(settings.defaultVat === undefined ? 14 : settings.defaultVat)}"></div>
       </div>
       <div class="section-title" style="margin-top:16px">تبدأ إزاي؟</div>
       <div class="setup-choice">

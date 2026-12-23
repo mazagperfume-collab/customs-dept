@@ -270,9 +270,12 @@ function control(field, value) {
   if (isMoneyField(field)) {
     return `<input class="input num" type="text" inputmode="decimal" dir="ltr" autocomplete="off" ${common} data-money value="${esc(moneyText(v))}" ${field.readonly ? 'readonly' : ''} placeholder="${esc(field.placeholder || '')}">`;
   }
-  const type = field.type === 'number' ? 'number' : field.type === 'tel' ? 'tel' : 'text';
-  const step = field.type === 'number' ? `step="${field.step || 'any'}"` : '';
-  return `<input class="input" type="${type}" ${common} ${step} value="${esc(v)}" ${field.readonly ? 'readonly' : ''} placeholder="${esc(field.placeholder || '')}" ${field.inputmode ? `inputmode="${field.inputmode}"` : ''}>`;
+  // الأرقام بتتكتب في خانة نصية عشان النقطة العشرية ما تمسحش القيمة أثناء الكتابة.
+  if (field.type === 'number') {
+    return `<input class="input num" type="text" inputmode="decimal" dir="ltr" autocomplete="off" ${common} value="${esc(v)}" ${field.readonly ? 'readonly' : ''} placeholder="${esc(field.placeholder || '')}">`;
+  }
+  const type = field.type === 'tel' ? 'tel' : 'text';
+  return `<input class="input" type="${type}" ${common} value="${esc(v)}" ${field.readonly ? 'readonly' : ''} placeholder="${esc(field.placeholder || '')}" ${field.inputmode ? `inputmode="${field.inputmode}"` : ''}>`;
 }
 
 /** حقول المبالغ: تظهر بفاصل آلاف وخانتين عشريتين. */

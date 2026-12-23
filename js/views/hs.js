@@ -170,8 +170,8 @@ export default {
                   ${(data.hs || []).map((h) => `<option value="${esc(h.id)}">${esc(hsBandLabel(h))}</option>`).join('')}
                 </select>
               </div>
-              <div class="field"><label>القيمة بالعملة</label><input id="calc-val" type="number" step="0.01" value="0"></div>
-              <div class="field"><label>سعر الصرف</label><input id="calc-fx" type="number" step="0.0001" value="1"></div>
+              <div class="field"><label>القيمة بالعملة</label><input id="calc-val" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="0"></div>
+              <div class="field"><label>سعر الصرف</label><input id="calc-fx" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="1"></div>
             </div>
             <div class="divider"></div>
             <div id="calc-out" class="small muted">اختر صنفًا وأدخل القيمة لعرض التقدير.</div>

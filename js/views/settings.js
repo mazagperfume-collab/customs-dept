@@ -127,7 +127,7 @@ export default {
               <div class="field"><label>العملة الافتراضية</label>
                 <select id="set-cur">${CURRENCIES.map((c) => `<option value="${esc(c)}" ${s.defaultCurrency === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
               </div>
-              <div class="field"><label>القيمة المضافة الافتراضية %</label><input id="set-vat" type="number" step="0.01" value="${esc(s.defaultVat || 0)}"></div>
+              <div class="field"><label>القيمة المضافة الافتراضية %</label><input id="set-vat" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="${esc(s.defaultVat || 0)}"></div>
             </div>
             <div class="divider"></div>
             <button class="btn btn-primary btn-sm" id="set-save">حفظ الإعدادات</button>

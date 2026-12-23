@@ -109,7 +109,7 @@ export function openOutboundForm(ctx, values = {}) {
       </div>
       <div class="field" style="flex:1;min-width:110px">
         <label>الكمية (طن)</label>
-        <input data-f="qty" type="number" step="0.001" value="${item.qty === 0 || item.qty ? esc(item.qty) : ''}">
+        <input data-f="qty" type="text" inputmode="decimal" dir="ltr" autocomplete="off" value="${item.qty === 0 || item.qty ? esc(item.qty) : ''}">
       </div>
       <button class="icon-btn danger" data-remove="${index}" type="button" aria-label="حذف البند">${icon('trash', 16)}</button>
     </div>`;
