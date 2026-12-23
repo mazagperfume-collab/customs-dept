@@ -72,10 +72,13 @@ export function invoiceFees(row = {}) {
   const dischargeForeign = parseNum(row.dischargeCostForeign);
   const discharge = round(dischargeForeign * rate);
   const base = round(egp + discharge);
-  const duty = round(base * (parseNum(row.dutyRate) / 100));
-  const vat = round((base + duty) * (parseNum(row.vatRate) / 100));
+  const dutyAuto = round(base * (parseNum(row.dutyRate) / 100));
+  const duty = row.dutyManual ? round(parseNum(row.dutyAmount)) : dutyAuto;
+  const vatAuto = round((base + duty) * (parseNum(row.vatRate) / 100));
+  const vat = row.vatManual ? round(parseNum(row.vatAmount)) : vatAuto;
   const dev = round(base * (parseNum(row.devRate) / 100));
-  const atp = round(base * (parseNum(row.atpRate) / 100));
+  const atpAuto = round(base * (parseNum(row.atpRate) / 100));
+  const atp = row.atpManual ? round(parseNum(row.atpAmount)) : atpAuto;
   const dumpRate = parseNum(row.dumpRate);
   const dumpPerTon = parseNum(row.dumpPerTon);
   const dump = round(dumpRate > 0 ? base * (dumpRate / 100) : dumpPerTon > 0 ? dumpPerTon * parseNum(row.qty) : 0);
@@ -144,9 +147,9 @@ export function inboundFields(data = {}) {
     { name: 'dischargeCostForeign', label: 'مصاريف التفريغ بالعملة', type: 'number', step: '0.01', help: 'بنفس عملة الفاتورة، وبتتحول بنفس سعر التحويل.' },
     { name: 'exchangeRate', label: 'سعر التحويل', type: 'number', step: '0.0001', help: 'سعر واحد لقيمة الفاتورة ومصاريف التفريغ مع بعض.' },
     { name: 'declaredValueView', label: 'القيمة المقر عنها (ج.م)', readonly: true, help: '= (قيمة الفاتورة + مصاريف التفريغ) × سعر التحويل — بتتحسب لوحدها.' },
-    { name: 'dutyRate', label: 'ضريبة الوارد %', type: 'number', step: '0.01' },
-    { name: 'vatRate', label: 'ضريبة القيمة المضافة %', type: 'number', step: '0.01' },
-    { name: 'atpRate', label: 'ضريبة أ.ت.ص %', type: 'number', step: '0.01', help: 'بتتحسب على القيمة المقر عنها. سيبها فاضية لو مش بتتحصل.' },
+    { name: 'dutyAmount', label: 'ضريبة الوارد (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب من البند الجمركي، وتقدر تعدلها بنفسك.' },
+    { name: 'vatAmount', label: 'ضريبة القيمة المضافة (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب من البند الجمركي، وتقدر تعدلها بنفسك.' },
+    { name: 'atpAmount', label: 'ضريبة أ.ت.ص (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب من البند الجمركي لو مسجل عليها نسبة، وتقدر تعدلها بنفسك.' },
     { name: 'dumpRate', label: 'رسم الإغراق %', type: 'number', step: '0.01', help: 'بيتقرأ أوتوماتيك من البند لو مسجل عليه نسبة، وتقدر تعدله أو تكتبه بنفسك.' },
     { name: 'dumpPerTon', label: 'رسم الإغراق (ج.م / طن)', type: 'number', step: '0.01', help: 'لو القرار بالمبلغ للطن مش بنسبة.' },
     { name: 'additionalFees', label: 'رسوم أضافية (ج.م)', type: 'number', step: '0.01' },
@@ -227,6 +230,10 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   let autofill;
   let fxRef = null;
   let amanahManual = Boolean(values.amanahManual);
+  let dutyManual = Boolean(values.dutyManual);
+  let vatManual = Boolean(values.vatManual);
+  let atpManual = Boolean(values.atpManual);
+  const rates = { duty: parseNum(values.dutyRate), vat: parseNum(values.vatRate), atp: parseNum(values.atpRate) };
   const autofillFields = Object.keys(inboundFromShipment({}));
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
@@ -252,8 +259,11 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const paintFees = () => {
         const f = invoiceFees({
           invoiceValueForeign: fieldNum('f_invoiceValueForeign'), exchangeRate: fieldNum('f_exchangeRate'),
-          dutyRate: fieldNum('f_dutyRate'), vatRate: fieldNum('f_vatRate'),
-          devRate: fieldNum('f_devRate'), atpRate: fieldNum('f_atpRate'), otherFees: fieldNum('f_otherFees'),
+          dutyRate: rates.duty, vatRate: rates.vat, devRate: fieldNum('f_devRate'), atpRate: rates.atp,
+          dutyManual, dutyAmount: fieldNum('f_dutyAmount'),
+          vatManual, vatAmount: fieldNum('f_vatAmount'),
+          atpManual, atpAmount: fieldNum('f_atpAmount'),
+          otherFees: fieldNum('f_otherFees'),
           additionalFees: fieldNum('f_additionalFees'),
           amanah: fieldNum('f_amanah'),
           dumpRate: fieldNum('f_dumpRate'), dumpPerTon: fieldNum('f_dumpPerTon'), qty: fieldNum('f_qty'),
@@ -292,7 +302,15 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         putView('f_declaredValueView', f.base ? f.base : '');
         putView('f_grandTotalView', f.grandTotal ? f.grandTotal : '');
         putView('f_cashDueView', f.tempRelease ? (f.cashDue ? f.cashDue : '') : '');
-        const exemptDuty = fieldNum('f_dutyRate') === 0 && fieldVal('f_dutyRate') !== '';
+        const putAmount = (id, manual, v) => {
+          if (manual) return;
+          const el = modal.root.querySelector(`#${id}`);
+          if (el && parseNum(el.value) !== v) el.value = v ? String(v) : '';
+        };
+        putAmount('f_dutyAmount', dutyManual, f.duty);
+        putAmount('f_vatAmount', vatManual, f.vat);
+        putAmount('f_atpAmount', atpManual, f.atp);
+        const exemptDuty = rates.duty === 0;
         const line = (label, value, strong) => `<div class="small" style="display:flex;justify-content:space-between;gap:12px"><span>${esc(label)}</span><b>${strong ? `<span class="strong">${value}</span>` : value}</b></div>`;
         feePanel.innerHTML = `${icon('money', 16)}<div style="flex:1">
           ${line('قيمة الفاتورة بالعملة', `${fmtNum(f.foreign)} ${esc(fieldVal('f_currency'))}`)}
@@ -348,8 +366,10 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           el.value = v === '' || v === null || v === undefined ? '' : String(parseNum(v));
           el.dispatchEvent(new Event('input', { bubbles: true }));
         };
-        put('f_dutyRate', band.duty);
-        put('f_vatRate', band.vat);
+        rates.duty = parseNum(band.duty);
+        rates.vat = parseNum(band.vat);
+        dutyManual = false;
+        vatManual = false;
         put('f_dumpRate', band.dumpRate);
         put('f_dumpPerTon', band.dumpPerTon);
       };
@@ -368,8 +388,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
               code: digits,
               desc: `بند جمركي ${formatHsCode(digits)}`,
               num: formatHsCode(digits),
-              duty: fieldVal('f_dutyRate') === '' ? '' : fieldNum('f_dutyRate'),
-              vat: fieldVal('f_vatRate') === '' ? '' : fieldNum('f_vatRate'),
+              duty: rates.duty,
+              vat: rates.vat,
               dumpRate: fieldVal('f_dumpRate') === '' ? '' : fieldNum('f_dumpRate'),
               dumpPerTon: fieldVal('f_dumpPerTon') === '' ? '' : fieldNum('f_dumpPerTon'),
               notes: 'أُضيف من شهادة وارد — راجع الوصف والنِسَب من التعريفة الجمركية.'
@@ -382,6 +402,16 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         });
         paintBand();
       }
+      [['f_dutyAmount', 'duty'], ['f_vatAmount', 'vat'], ['f_atpAmount', 'atp']].forEach(([id, which]) => {
+        const el = modal.root.querySelector(`#${id}`);
+        if (!el) return;
+        el.addEventListener('input', () => {
+          if (which === 'duty') dutyManual = true;
+          else if (which === 'vat') vatManual = true;
+          else atpManual = true;
+          paintFees();
+        });
+      });
       if (amanahEl) {
         amanahEl.addEventListener('input', () => {
           if (settingAmanah) return;
@@ -389,7 +419,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           paintFees();
         });
       }
-      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_dutyRate', 'f_vatRate', 'f_devRate', 'f_atpRate', 'f_otherFees', 'f_exemptFees', 'f_inspectFee', 'f_m82Fee', 'f_authFees', 'f_additionalFees', 'f_amanah', 'f_dumpRate', 'f_dumpPerTon', 'f_qty', 'f_dischargeCostForeign'].forEach((id) => {
+      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_devRate', 'f_otherFees', 'f_exemptFees', 'f_inspectFee', 'f_m82Fee', 'f_authFees', 'f_additionalFees', 'f_amanah', 'f_dumpRate', 'f_dumpPerTon', 'f_qty', 'f_dischargeCostForeign'].forEach((id) => {
         const el = modal.root.querySelector(`#${id}`);
         if (!el) return;
         el.addEventListener('input', paintFees);
@@ -490,6 +520,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         hsCode: hsDigits ? formatHsCode(hsDigits) : String(vals.hsCode || '').trim(),
         hsId: hsBand ? hsBand.id : '',
         dumpAmount: fees.dump,
+        dutyRate: rates.duty, vatRate: rates.vat, atpRate: rates.atp,
+        dutyManual, vatManual, atpManual,
         atpAmount: fees.atp,
         dischargeCostEGP: fees.discharge,
         dischargeCurrency: vals.currency || '',

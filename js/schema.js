@@ -6,7 +6,7 @@
 export const APP = {
   name: 'منظومة قسم التخليص الجمركي',
   subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
-  version: '3.9.4',
+  version: '4.0.0',
   schemaVersion: 3,
   storageKey: 'mazag_customs_dept_v3',
   defaultOrg: '',
@@ -97,6 +97,7 @@ export function blankInbound() {
     dumpRate: 0, dumpPerTon: 0,
     dischargeCostForeign: 0, dischargeCurrency: 'USD', dischargeRate: 0, dischargeCostEGP: 0,
     dutyAmount: 0, vatAmount: 0, devAmount: 0, atpAmount: 0, dumpAmount: 0, feesTotal: 0,
+    dutyManual: false, vatManual: false, atpManual: false,
     qty: 0, unitPrice: 0, unit: 'طن', customsOffice: '', guaranteeType: GUARANTEE_TYPES[0],
     bankName: '', guaranteeDate: '', guaranteeExpiry: '', guaranteeNo: '', taxValue: 0,
     durationMonths: TEMP_MONTHS, shipmentId: '', bl: '', acid: '', notes: '',
