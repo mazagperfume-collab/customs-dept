@@ -863,7 +863,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     enterSubmit: '#doc-add-link',
     body: `
       <div class="notice" style="margin-bottom:12px">${icon('alert')}
-        <div>الملفات بتتحفظ على الجهاز (حتى 20 ميجابايت للملف، و100 ميجابايت إجمالي للمستندات)، وصور الموبايل الكبيرة بتتصغّر أوتوماتيك. اللي أكبر من كده ارفعه على Google Drive وأضف الرابط.</div>
+        <div>الملفات بتتحفظ على الجهاز (حتى 25 ميجابايت للملف، و100 ميجابايت إجمالي للمستندات)، وصور الموبايل الكبيرة بتتصغّر أوتوماتيك. اللي أكبر من كده ارفعه على Google Drive وأضف الرابط.</div>
         <div class="small muted" id="doc-space" style="margin-top:4px"></div>
       </div>
       <div id="doc-all" class="row" style="display:none;gap:8px;margin-bottom:10px">
@@ -964,7 +964,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
       if (shrunk) { blob = shrunk.blob; mime = shrunk.mime; }
     }
     if (blob.size > MAX_DOC_BYTES) {
-      showError('الصورة أكبر من 20 ميجا حتى بعد الضغط — جرّب تصورها تاني.');
+      showError('الصورة أكبر من 25 ميجا حتى بعد الضغط — جرّب تصورها تاني.');
       if (note) note.textContent = '';
       return;
     }
@@ -1018,7 +1018,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
       }
     }
     if (rejected.length) {
-      showError(`الملفات دي أكبر من 20 ميجا فمش اتضافت: ${rejected.join('، ')}. اضغطها أو ارفعها على Google Drive وأضف الرابط.`);
+      showError(`الملفات دي أكبر من 25 ميجا فمش اتضافت: ${rejected.join('، ')}. اضغطها أو ارفعها على Google Drive وأضف الرابط.`);
     } else {
       errorBox.style.display = 'none';
     }
