@@ -59,7 +59,7 @@ export const INBOUND_TEMPLATE = {
   filename: 'قالب_بيانات_الوارد.xlsx',
   columns: ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'وصول المصنع', 'أسم المورد', 'رقم الفاتوره',
     'تاريخ الفاتورة', 'الجمرك', 'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة',
-    'اسم الصنف', 'نوع المنتج', 'البند الجمركي (الصنف)', 'الكمية بالطن', 'سعر الوحدة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)',
+    'نوع الخامة', 'نوع المنتج', 'اسم الصنف', 'العملة', 'الكمية بالطن', 'سعر الوحدة بالعملة', 'إجمالى قيمة الفاتورة بالعملة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)',
     ...FEE_COLUMNS, ...GUARANTEE_COLUMNS],
   sample: {
     'م': 1, 'رقم الافراج': '00000 / 2026', 'السنة': 2026, 'نوع الافراج': 'سماح مؤقت', 'تاريخ الافراج': '01/03/2026',
@@ -279,7 +279,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const paintItems = () => {
         if (!itemsHost) return;
         itemsHost.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr>
-            <th>اسم الصنف</th><th>نوع المنتج</th><th>البند الجمركي</th><th class="num">الكمية (طن)</th><th class="num">سعر الوحدة</th><th class="num">نسبة الاستخدام %</th><th class="num">نسبة الهالك %</th><th></th>
+            <th>نوع الخامة</th><th>نوع المنتج</th><th>اسم الصنف</th><th>العملة</th><th class="num">الكمية بالطن</th><th class="num">سعر الوحدة بالعملة</th><th class="num">إجمالى قيمة الفاتورة</th><th class="num">نسبة الاستخدام %</th><th class="num">نسبة الهالك %</th><th></th>
           </tr></thead><tbody>${itemsState.map((row, index) => `<tr data-item-row="${index}">
             <td><input class="input" data-k="itemName" value="${esc(row.itemName || '')}" placeholder="اسم الخامة/الصنف"></td>
             <td><input class="input" data-k="productType" value="${esc(row.productType || '')}" placeholder="نوع المنتج"></td>
@@ -297,6 +297,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             const rowEl = input.closest('[data-item-row]');
             const index = Number(rowEl.dataset.itemRow);
             itemsState[index][input.dataset.k] = input.value;
+            if (input.dataset.k === 'qty' || input.dataset.k === 'unitPrice') paintItems();
           });
         });
         itemsHost.querySelectorAll('[data-del-row]').forEach((btn) => btn.addEventListener('click', () => {
@@ -596,6 +597,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           productType: String(row.productType || '').trim(),
           qty: parseNum(row.qty),
           hsCode: String(row.hsCode || '').trim(),
+          materialType: String(row.materialType || '').trim(),
+          currency: String(row.currency || '').trim(),
           unitPrice: parseNum(row.unitPrice),
           usagePct: parseNum(row.usagePct),
           wastePct: parseNum(row.wastePct)
@@ -603,9 +606,12 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         .filter((row) => row.itemName || row.qty);
       // خانات العرض المحسوبة (…View) مش بتتحفظ في السجل.
       const cleanVals = Object.fromEntries(Object.entries(vals).filter(([key]) => !key.endsWith('View')));
+      const itemsInvoiceTotal = cleanItems.reduce((sum, row) => sum + (parseNum(row.qty) * parseNum(row.unitPrice)), 0);
       const payload = {
         ...cleanVals,
         items: cleanItems,
+        invoiceValueForeign: cleanItems.length && itemsInvoiceTotal > 0 ? Math.round(itemsInvoiceTotal * 100) / 100 : parseNum(cleanVals.invoiceValueForeign),
+        currency: cleanItems.length && cleanItems[0].currency ? cleanItems[0].currency : cleanVals.currency,
         itemName: cleanItems[0] ? cleanItems[0].itemName : cleanVals.itemName,
         materialName: cleanItems[0] ? cleanItems[0].itemName : cleanVals.materialName,
         productType: cleanItems[0] ? cleanItems[0].productType : cleanVals.productType,
@@ -790,7 +796,7 @@ export default {
     }
     if (action === 'export') {
       const CERT_COLUMNS = ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'الجمرك', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة', 'إجمالي كمية الشهادة (طن)'];
-      const ITEM_COLUMNS = ['اسم الصنف', 'نوع المنتج', 'البند الجمركي (الصنف)', 'الكمية بالطن', 'سعر الوحدة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)'];
+      const ITEM_COLUMNS = ['نوع الخامة', 'نوع المنتج', 'اسم الصنف', 'العملة', 'الكمية بالطن', 'سعر الوحدة بالعملة', 'إجمالى قيمة الفاتورة بالعملة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)'];
       const rows = [[...CERT_COLUMNS, ...ITEM_COLUMNS, ...FEE_COLUMNS, ...GUARANTEE_COLUMNS]];
       const headerLen = rows[0].length;
       const itemStartCol = CERT_COLUMNS.length;
@@ -811,8 +817,9 @@ export default {
           const certPart = itemIndex === 0 ? certCells : certCells.map(() => '');
           rows.push([
             ...certPart,
-            row.itemName || '', row.productType || '', row.hsCode || '',
-            parseNum(row.qty), parseNum(row.unitPrice), parseNum(row.usagePct), parseNum(row.wastePct),
+            row.materialType || '', row.productType || '', row.itemName || '', row.currency || i.currency || '',
+            parseNum(row.qty), parseNum(row.unitPrice), Math.round(parseNum(row.qty) * parseNum(row.unitPrice) * 100) / 100,
+            parseNum(row.usagePct), parseNum(row.wastePct),
             ...certLevel
           ]);
         });
@@ -820,7 +827,7 @@ export default {
         if (certEndRow > certStartRow) {
           // دمج رأسي لأعمدة الشهادة (كل الأعمدة ما عدا أعمدة البند)
           for (let c = 0; c < headerLen; c += 1) {
-            if (c >= itemStartCol && c < itemStartCol + 7) continue;
+            if (c >= itemStartCol && c < itemStartCol + ITEM_COLUMNS.length) continue;
             merges.push({ s: { r: certStartRow, c }, e: { r: certEndRow, c } });
           }
         }
@@ -1140,9 +1147,13 @@ export function renderInboundDetail(root, ctx, id) {
       <div class="card-body tight">
         ${dataTable({
           columns: [
-            { label: 'اسم الصنف', render: (r) => esc(r.itemName || '—') },
+            { label: 'نوع الخامة', render: (r) => esc(r.materialType || '—') },
             { label: 'نوع المنتج', render: (r) => esc(r.productType || '—') },
-            { label: 'الكمية (طن)', align: 'end', render: (r) => fmtQty(r.qty) },
+            { label: 'اسم الصنف', render: (r) => esc(r.itemName || '—') },
+            { label: 'العملة', render: (r) => esc(r.currency || '—') },
+            { label: 'الكمية بالطن', align: 'end', render: (r) => fmtQty(r.qty) },
+            { label: 'سعر الوحدة بالعملة', align: 'end', render: (r) => fmtNum(r.unitPrice) },
+            { label: 'إجمالى قيمة الفاتورة', align: 'end', render: (r) => fmtNum(parseNum(r.qty) * parseNum(r.unitPrice)) },
             { label: 'نسبة الاستخدام', align: 'end', render: (r) => (parseNum(r.usagePct) ? `${fmtNum(r.usagePct)}%` : pill('مش مسجلة', 'danger')) },
             { label: 'نسبة الهالك', align: 'end', render: (r) => (r.wastePct === 0 || parseNum(r.wastePct) ? `${fmtNum(r.wastePct)}%` : '—') }
           ],
