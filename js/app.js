@@ -208,7 +208,7 @@ function renderWorkYear() {
   if (!select.dataset.bound) {
     select.dataset.bound = '1';
     select.addEventListener('change', async () => {
-      await store.update('settings', { workYear: select.value });
+      await store.setSettings({ workYear: select.value });
       render();
     });
   }
