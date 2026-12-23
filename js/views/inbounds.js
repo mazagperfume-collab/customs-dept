@@ -13,6 +13,7 @@ import {
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
+import { getDocRecord } from '../docs-store.js';
 import { bindCertificateRate } from '../exchange-rate.js';
 import { acidNumber, chooseCertificateShipment, clearShipmentLink, findAcidShipments, shipmentLinkCard } from './shipment-links.js';
 import { agreementsSummary, dumpLabel, formatHsCode, hsCodeDigits, hsExempt } from './hs.js';
@@ -808,6 +809,19 @@ export function openInboundDocs(ctx, row) {
       await ctx.store.update('inbounds', row.id, { docs: list });
       toast('تم حفظ المستندات', 'ok');
       ctx.refresh();
+      // رفع المستندات للمستودع الخاص في الخلفية (ملف مستقل لكل مستند)
+      if (ctx.sync && ctx.sync.configured) {
+        list.filter((doc) => doc.kind !== 'link').forEach((doc) => ctx.sync.queueDocUpload(row.id, doc));
+        ctx.sync.pushDocs(
+          async (docId) => { const rec = await getDocRecord(docId); return rec ? rec.blob : null; },
+          async (item, sha) => {
+            const current = ctx.store.find('inbounds', row.id);
+            if (!current) return;
+            const docs = (current.docs || []).map((doc) => (doc.id === item.docId ? { ...doc, sha, path: item.path } : doc));
+            await ctx.store.update('inbounds', row.id, { docs });
+          }
+        ).catch((err) => toast(`المستندات اتحفظت على الجهاز، لكن المزامنة: ${err.message}`, 'err'));
+      }
     }
   });
 }

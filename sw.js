@@ -1,5 +1,5 @@
 /* عامل الخدمة: تحديث فوري للملفات من الشبكة، ونسخة محفوظة للعمل بدون إنترنت. */
-const CACHE = 'customs-dept-v59';
+const CACHE = 'customs-dept-v60';
 const SHELL = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const SHELL = [
   './js/onboarding.js',
   './js/calc.js',
   './js/sync.js',
+  './js/docs-store.js',
   './js/certificate-qr.js',
   './js/acid-autofill.js',
   './js/certificate-audit.js',

@@ -4,6 +4,7 @@
 import { openStore } from './store.js';
 import { GitHubSync } from './sync.js';
 import { APP } from './schema.js';
+import { setRemoteDocFetcher } from './docs-store.js';
 import { icon, esc, toast } from './ui.js';
 import { needsSetup, openSetupWizard } from './onboarding.js';
 import { certificateCollection, scanCertificate } from './certificate-qr.js';
@@ -328,6 +329,7 @@ async function boot() {
     onStatus: (status) => paintSyncStatus(status),
     onApplied: () => render()
   });
+  setRemoteDocFetcher((doc) => sync.fetchDocBlob(doc));
   instrumentStore(store, sync);
   bindShell();
   render();

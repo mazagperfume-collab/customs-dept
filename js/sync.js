@@ -14,6 +14,7 @@ const CFG_KEY = 'customs_sync_cfg_v1';
 const QUEUE_KEY = 'customs_sync_queue_v1';
 const INDEX_KEY = 'customs_sync_index_v1';
 const META_KEY = 'customs_sync_meta_v1';
+const DOCQ_KEY = 'customs_sync_docq_v1';
 
 const API = 'https://api.github.com';
 const BATCH_MIN = 10;
@@ -105,6 +106,30 @@ function parsePath(path) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ------------------------- ملفات المستندات (bin) ------------------------- */
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+/** مسار المستند في المستودع الخاص: data/inbound-docs/<certId>/<docId>.<ext> */
+export function docPathOf(certId, doc) {
+  const ext = String((doc && (doc.ext || (doc.name || '').split('.').pop())) || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
+  return `data/inbound-docs/${certId}/${doc.id}.${ext}`;
+}
 
 /* ------------------------------- المحرك --------------------------------- */
 
@@ -278,6 +303,75 @@ export class GitHubSync {
     });
     if (res.ok) return { ok: true };
     return { ok: false, status: res.status, error: githubFailure(res, 'الكتابة في المستودع') };
+  }
+
+  /* ---------------------------- مستندات (ملفات) --------------------------- */
+
+  loadDocQueue() {
+    this.docQueue = readJSON(DOCQ_KEY, []);
+    return this.docQueue;
+  }
+
+  saveDocQueue() {
+    writeJSON(DOCQ_KEY, this.docQueue);
+  }
+
+  /** يضيف مستندًا لطابور الرفع (الملف نفسه في IndexedDB، مش هنا). */
+  queueDocUpload(certId, doc) {
+    if (!certId || !doc || !doc.id || doc.kind === 'link') return;
+    this.loadDocQueue();
+    this.docQueue = this.docQueue.filter((item) => item.docId !== doc.id);
+    this.docQueue.push({ certId, docId: doc.id, name: doc.name || 'مستند', mime: doc.mime || 'application/octet-stream', path: docPathOf(certId, doc) });
+    this.saveDocQueue();
+  }
+
+  queueDocDelete(certId, doc) {
+    if (!doc || !doc.path) return;
+    this.loadDocQueue();
+    this.docQueue = this.docQueue.filter((item) => item.path !== doc.path);
+    this.saveDocQueue();
+    this.pendingDocDeletes = (this.pendingDocDeletes || []).concat([{ path: doc.path, sha: doc.sha || '' }]);
+    writeJSON(`${DOCQ_KEY}_del`, this.pendingDocDeletes);
+  }
+
+  /** يرفع ملفات المستندات اللي في الطابور. getBlob(docId) بترجّع Blob من IndexedDB. */
+  async pushDocs(getBlob, onDocUploaded) {
+    if (!this.configured) return { uploaded: 0 };
+    this.loadDocQueue();
+    if (!this.docQueue.length) return { uploaded: 0 };
+    const cfg = this.cfg;
+    const repo = `/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`;
+    let uploaded = 0;
+    for (const item of [...this.docQueue]) {
+      const blob = await getBlob(item.docId);
+      if (!blob) { this.docQueue = this.docQueue.filter((x) => x !== item); this.saveDocQueue(); continue; }
+      const content = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+      const res = await this.api(`${repo}/contents/${encodeURI(item.path)}`, {
+        method: 'PUT',
+        stage: 'رفع مستند',
+        body: JSON.stringify({ message: `مستند ${item.name}`, content, branch: cfg.branch })
+      });
+      if (!res.ok) throw githubFailure(res, 'رفع مستند');
+      const body = await res.json();
+      const sha = body.content && body.content.sha;
+      this.docQueue = this.docQueue.filter((x) => x !== item);
+      this.saveDocQueue();
+      uploaded += 1;
+      if (onDocUploaded) await onDocUploaded(item, sha);
+      await sleep(WRITE_GAP_MS);
+    }
+    return { uploaded };
+  }
+
+  /** ينزّل ملف مستند من المستودع (بالـ sha) ويرجّع Blob. */
+  async fetchDocBlob(doc) {
+    if (!this.configured || !doc || !doc.sha) return null;
+    const cfg = this.cfg;
+    const res = await this.api(`/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/git/blobs/${doc.sha}`, { stage: 'تنزيل مستند' });
+    if (!res.ok) return null;
+    const body = await res.json();
+    const bytes = base64ToBytes(body.content || '');
+    return new Blob([bytes], { type: doc.mime || 'application/octet-stream' });
   }
 
   /* --------------------------------- الرفع -------------------------------- */

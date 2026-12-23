@@ -3,6 +3,7 @@
  */
 import { bulkDeletePlan } from './bulk-delete.js';
 import { fmtDate, fmtNum, parseNum } from './calc.js';
+import { MAX_DOC_BYTES, saveDocFile, deleteDocFile, resolveDocBlob, migrateLegacyDoc, docsStorageInfo } from './docs-store.js';
 
 /* ------------------------------- نصوص آمنة ------------------------------- */
 
@@ -694,76 +695,65 @@ export function readJSONFile(file) {
 
 /* ------------------------------ مستندات السجل ----------------------------- */
 
-export const MAX_DOC_BYTES = 700 * 1024;
+export { MAX_DOC_BYTES };
 
 /** يفتح مستندًا محفوظًا (ملف داخلي أو رابط خارجي). */
-export function openDoc(doc) {
+export async function openDoc(doc) {
   if (!doc) return;
   if (doc.kind === 'link') {
     if (/^https?:\/\//i.test(doc.url || '')) window.open(doc.url, '_blank', 'noopener,noreferrer');
     else toast(`المسار المسجل: ${doc.url || ''}`, '');
     return;
   }
-  if (doc.kind === 'file' && doc.dataUrl) {
-    try {
-      const [meta, b64] = doc.dataUrl.split(',');
-      const mime = (meta.match(/data:([^;]+)/) || [])[1] || doc.mime || 'application/octet-stream';
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-      const win = window.open(url, '_blank', 'noopener');
-      if (!win) {
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = doc.name || 'document';
-        a.click();
-      }
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (err) {
-      toast('تعذر فتح المستند', 'err');
-    }
+  const blob = await resolveDocBlob(doc);
+  if (!blob) {
+    toast(doc.sha ? 'المستند مش على الجهاز — هيتنزّل لما تشغّل المزامنة' : 'تعذر فتح المستند', 'err');
+    return;
   }
-}
-
-/** رابط مؤقت لملف مستند محفوظ داخل السجل. */
-function docObjectUrl(doc) {
-  const [meta, b64] = String(doc.dataUrl || '').split(',');
-  const mime = (meta.match(/data:([^;]+)/) || [])[1] || doc.mime || 'application/octet-stream';
-  const bin = atob(b64 || '');
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const url = URL.createObjectURL(blob);
+  const win = window.open(url, '_blank', 'noopener');
+  if (!win) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = doc.name || 'document';
+    a.click();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
 
 /** تنزيل مستند واحد (ملف داخلي أو رابط خارجي). */
-export function downloadDoc(doc) {
+export async function downloadDoc(doc) {
   if (!doc) return;
   if (doc.kind === 'link') {
     openDoc(doc);
     return;
   }
-  if (!doc.dataUrl) return;
-  const url = docObjectUrl(doc);
+  const blob = await resolveDocBlob(doc);
+  if (!blob) {
+    toast(doc.sha ? 'المستند مش على الجهاز — هيتنزّل لما تشغّل المزامنة' : 'تعذر تنزيل المستند', 'err');
+    return;
+  }
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = doc.name || 'مستند';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
 
 /** طباعة مستند واحد. */
-export function printDoc(doc) {
-  printDocs([doc], doc && doc.name ? doc.name : 'مستند');
+export async function printDoc(doc) {
+  await printDocs([doc], doc && doc.name ? doc.name : 'مستند');
 }
 
 /** طباعة مجموعة مستندات مرة واحدة. */
-export function printDocs(docs, title = 'مستندات') {
-  const files = (docs || []).filter((d) => d && d.kind === 'file' && d.dataUrl);
-  const links = (docs || []).filter((d) => d && d.kind === 'link' && d.url);
-  if (!files.length && !links.length) {
+export async function printDocs(docs, title = 'مستندات') {
+  const items = (docs || []).filter((d) => d && (d.kind === 'link' || d.id || d.dataUrl || d.sha));
+  const links = items.filter((d) => d.kind === 'link' && d.url);
+  const files = items.filter((d) => d.kind !== 'link');
+  if (!items.length) {
     toast('مفيش مستندات للطباعة', 'err');
     return;
   }
@@ -772,18 +762,26 @@ export function printDocs(docs, title = 'مستندات') {
     toast('المتصفح منع فتح نافذة الطباعة — اسمح بالنوافذ المنبثقة', 'err');
     return;
   }
-  const parts = files.map((doc) => {
-    const url = docObjectUrl(doc);
-    const isPdf = /pdf/i.test(doc.mime || '') || /\.pdf$/i.test(doc.name || '');
-    const body = isPdf
-      ? `<iframe src="${url}"></iframe>`
-      : `<img src="${url}" alt="">`;
-    return `<section>${body}<div class="cap">${esc(doc.name || 'مستند')}</div></section>`;
-  });
+  win.document.write('<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>طباعة</title></head><body><p style="font-family:system-ui;padding:12px">جاري تجهيز المستندات…</p></body></html>');
+  win.document.close();
+  const parts = [];
+  for (const doc of files) {
+    const blob = await resolveDocBlob(doc);
+    if (!blob) {
+      parts.push(`<section><p class="cap">تعذر تجهيز: ${esc(doc.name || 'مستند')} (مش على الجهاز)</p></section>`);
+      continue;
+    }
+    const url = URL.createObjectURL(blob);
+    const isPdf = /pdf/i.test(doc.mime || blob.type || '') || /\.pdf$/i.test(doc.name || '');
+    const body = isPdf ? `<iframe src="${url}"></iframe>` : `<img src="${url}" alt="">`;
+    parts.push(`<section>${body}<div class="cap">${esc(doc.name || 'مستند')}</div></section>`);
+  }
   if (links.length) {
     parts.push(`<section><h3>روابط مستندات</h3><ul>${links.map((d) => `<li>${esc(d.name || d.url)} — ${esc(d.url)}</li>`).join('')}</ul></section>`);
   }
-  win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title>
+  const target = win.document;
+  target.open();
+  target.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title>
     <style>
       body { font-family: system-ui, sans-serif; margin: 0; padding: 12px; }
       section { page-break-after: always; margin: 0 0 14px; }
@@ -794,19 +792,20 @@ export function printDocs(docs, title = 'مستندات') {
       h3 { font-size: 14px; }
       ul { font-size: 12px; }
     </style></head><body>${parts.join('')}</body></html>`);
-  win.document.close();
-  setTimeout(() => { try { win.focus(); win.print(); } catch (err) { /* المستخدم يقدر يطبع من النافذة */ } }, 900);
+  target.close();
+  setTimeout(() => { try { win.focus(); win.print(); } catch (err) { /* المستخدم يقدر يطبع من النافذة */ } }, 1200);
 }
 
 /** تنزيل مجموعة مستندات مرة واحدة (ملف ورا ملف). */
-export function downloadDocs(docs, prefix = '') {
-  const files = (docs || []).filter((d) => d && d.kind === 'file' && d.dataUrl);
+export async function downloadDocs(docs, prefix = '') {
+  const files = (docs || []).filter((d) => d && d.kind !== 'link');
   if (!files.length) {
     toast('مفيش ملفات محفوظة جوه السجل — الروابط بتتفتح من نفسها', 'err');
     return;
   }
   files.forEach((doc, index) => {
-    setTimeout(() => downloadDoc({ ...doc, name: prefix ? `${prefix}-${doc.name || 'مستند'}` : (doc.name || 'مستند') }), index * 500);
+    const renamed = { ...doc, name: prefix ? `${prefix}-${doc.name || 'مستند'}` : (doc.name || 'مستند') };
+    setTimeout(() => { downloadDoc(renamed); }, index * 700);
   });
 }
 
@@ -819,7 +818,7 @@ export function docsBadges(docs) {
  * إدارة مستندات سجل: عرض، فتح، حذف، وإضافة ملف صغير أو رابط.
  * onSave(newDocs) تُنفّذ الحفظ.
  */
-/** يضغط صور الموبايل الكبيرة لحد ما تدخل في حد التخزين. */
+/** يضغط صور الموبايل الكبيرة لحد ما تدخل في حد التخزين. يرجّع { blob, name, mime }. */
 export function compressImageFile(file, maxBytes = MAX_DOC_BYTES) {
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -828,28 +827,27 @@ export function compressImageFile(file, maxBytes = MAX_DOC_BYTES) {
       const img = new Image();
       img.onerror = () => resolve(null);
       img.onload = () => {
-        const sizes = [2200, 1800, 1500, 1200, 1000, 800];
-        const qualities = [0.85, 0.7, 0.6, 0.5];
-        let best = null;
-        for (const maxSide of sizes) {
+        const sizes = [2600, 2200, 1800, 1500, 1200, 1000, 800];
+        const qualities = [0.9, 0.8, 0.7, 0.6, 0.5];
+        const baseName = String(file.name || 'صورة').replace(/\.[^.]+$/, '') + '.jpg';
+        const tryAt = (sizeIndex, qualityIndex) => {
+          if (sizeIndex >= sizes.length) { resolve(null); return; }
+          const maxSide = sizes[sizeIndex];
           const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
           const canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.round(img.width * scale));
           canvas.height = Math.max(1, Math.round(img.height * scale));
           const ctx = canvas.getContext('2d');
-          if (!ctx) return resolve(null);
+          if (!ctx) { resolve(null); return; }
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          for (const quality of qualities) {
-            const dataUrl = canvas.toDataURL('image/jpeg', quality);
-            best = dataUrl;
-            if (dataUrl.length * 0.75 <= maxBytes) {
-              const name = String(file.name || 'صورة').replace(/\.[^.]+$/, '') + '.jpg';
-              resolve({ name, kind: 'file', mime: 'image/jpeg', dataUrl });
-              return;
-            }
-          }
-        }
-        resolve(best && best.length * 0.75 <= maxBytes ? { name: String(file.name || 'صورة').replace(/\.[^.]+$/, '') + '.jpg', kind: 'file', mime: 'image/jpeg', dataUrl: best } : null);
+          canvas.toBlob((blob) => {
+            if (!blob) { resolve(null); return; }
+            if (blob.size <= maxBytes) { resolve({ blob, name: baseName, mime: 'image/jpeg' }); return; }
+            if (qualityIndex + 1 < qualities.length) tryAt(sizeIndex, qualityIndex + 1);
+            else tryAt(sizeIndex + 1, 0);
+          }, 'image/jpeg', qualities[qualityIndex]);
+        };
+        tryAt(0, 0);
       };
       img.src = String(reader.result || '');
     };
@@ -864,7 +862,8 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     enterSubmit: '#doc-add-link',
     body: `
       <div class="notice" style="margin-bottom:12px">${icon('alert')}
-        <div>الملفات لحد 700 كيلوبايت بتتحفظ جوه البرنامج. صور الموبايل الكبيرة بتتصغّر أوتوماتيك وتتحفظ. ملفات PDF الأكبر من كده ارفعها على Google Drive وأضف الرابط.</div>
+        <div>الملفات بتتحفظ على الجهاز في مساحة تخزين كبيرة (حتى 10 ميجابايت للملف)، وصور الموبايل الكبيرة بتتصغّر أوتوماتيك. الملفات الكبيرة قوي ارفعها على Google Drive وأضف الرابط.</div>
+        <div class="small muted" id="doc-space" style="margin-top:4px"></div>
       </div>
       <div id="doc-all" class="row" style="display:none;gap:8px;margin-bottom:10px">
         <button class="btn btn-soft btn-sm" id="doc-dl-all" type="button">${icon('download', 16)} تنزيل الكل</button>
@@ -897,12 +896,21 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     errorBox.innerHTML = `${icon('alert')}<div>${esc(msg)}</div>`;
   };
 
+  const refreshSpace = async () => {
+    const box = modal.root.querySelector('#doc-space');
+    if (!box) return;
+    const info = await docsStorageInfo();
+    const used = list.reduce((sum, d) => sum + (Number(d.size) || 0), 0);
+    const fmtMb = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} ميجا`;
+    box.textContent = `المستندات هنا: ${fmtMb(used)}${info && info.quota ? ` — مساحة الجهاز المتاحة للتطبيق: ${fmtMb(info.quota)}` : ''}`;
+  };
+
   const paint = () => {
     listHost.innerHTML = list.length
       ? `<div class="stack">${list.map((d, i) => `
           <div class="row between" style="border-bottom:1px dashed var(--line-soft);padding:6px 0">
             <span>${d.kind === 'link' ? '🔗' : '📄'} ${esc(d.name || 'مستند')}
-              ${d.kind === 'file' && d.dataUrl ? `<span class="small muted">(${Math.round((d.dataUrl.length * 0.75) / 1024)} ك.ب)</span>` : ''}
+              ${d.kind === 'file' && (d.size || d.dataUrl) ? `<span class="small muted">(${d.size ? `${(d.size / (1024 * 1024)).toFixed(2)} ميجا` : `${Math.round((d.dataUrl.length * 0.75) / 1024)} ك.ب`})</span>` : ''}
             </span>
             <span class="row" style="gap:6px">
               <button class="btn btn-ghost btn-sm" data-open="${i}">فتح</button>
@@ -917,8 +925,10 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     listHost.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => printDoc(list[Number(b.dataset.print)])));
     const allBox = modal.root.querySelector('#doc-all');
     if (allBox) allBox.style.display = list.length ? 'flex' : 'none';
-    listHost.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => {
-      list.splice(Number(b.dataset.remove), 1);
+    refreshSpace();
+    listHost.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', async () => {
+      const [removed] = list.splice(Number(b.dataset.remove), 1);
+      if (removed && removed.id) await deleteDocFile(removed.id);
       paint();
     }));
   };
@@ -941,24 +951,23 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     if (!files.length) return;
     const rejected = [];
     for (const file of files) {
-      if (file.size <= MAX_DOC_BYTES) {
-        const dataUrl = await new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onerror = () => resolve('');
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.readAsDataURL(file);
-        });
-        if (dataUrl) list.push({ name: file.name, kind: 'file', mime: file.type || 'application/octet-stream', dataUrl });
-        continue;
+      let blob = file;
+      let name = file.name;
+      let mime = file.type || 'application/octet-stream';
+      if (file.size > MAX_DOC_BYTES && /^image\//i.test(file.type || '')) {
+        const shrunk = await compressImageFile(file, MAX_DOC_BYTES);
+        if (shrunk && shrunk.blob) { blob = shrunk.blob; name = shrunk.name; mime = shrunk.mime; }
       }
-      if (/^image\//i.test(file.type || '')) {
-        const shrunk = await compressImageFile(file);
-        if (shrunk) { list.push(shrunk); continue; }
+      if (blob.size > MAX_DOC_BYTES) { rejected.push(file.name); continue; }
+      try {
+        const meta = await saveDocFile({ name, mime, blob });
+        list.push({ ...meta, kind: 'file' });
+      } catch (err) {
+        showError('تعذر حفظ الملف على الجهاز: ' + (err.message || ''));
       }
-      rejected.push(file.name);
     }
     if (rejected.length) {
-      showError(`الملفات دي أكبر من 700 ك.ب ومش صور فمش اتضافت: ${rejected.join('، ')}. ارفعها على Google Drive وأضف الرابط.`);
+      showError(`الملفات دي أكبر من 10 ميجا فمش اتضافت: ${rejected.join('، ')}. اضغطها أو ارفعها على Google Drive وأضف الرابط.`);
     } else {
       errorBox.style.display = 'none';
     }
@@ -974,6 +983,17 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
   });
 
   paint();
+  // نقل أي مستند قديم محفوظ جوه السجل (dataUrl) إلى IndexedDB
+  (async () => {
+    let moved = false;
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i] && list[i].dataUrl) {
+        const migrated = await migrateLegacyDoc(list[i]);
+        if (migrated && migrated.id) { list[i] = { ...migrated, kind: 'file' }; moved = true; }
+      }
+    }
+    if (moved) paint();
+  })();
   return modal;
 }
 
