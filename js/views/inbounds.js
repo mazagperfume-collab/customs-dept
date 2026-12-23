@@ -269,7 +269,9 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         : [{
             itemName: values.itemName || '',
             productType: values.productType || '',
+            hsCode: values.hsCode || '',
             qty: values.qty || '',
+            unitPrice: values.unitPrice || '',
             usagePct: values.usagePct || '',
             wastePct: values.wastePct || ''
           }];
@@ -277,7 +279,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const paintItems = () => {
         if (!itemsHost) return;
         itemsHost.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr>
-            <th>اسم الصنف</th><th>نوع المنتج</th><th class="num">الكمية (طن)</th><th class="num">نسبة الاستخدام %</th><th class="num">نسبة الهالك %</th><th></th>
+            <th>اسم الصنف</th><th>نوع المنتج</th><th>البند الجمركي</th><th class="num">الكمية (طن)</th><th class="num">سعر الوحدة</th><th class="num">نسبة الاستخدام %</th><th class="num">نسبة الهالك %</th><th></th>
           </tr></thead><tbody>${itemsState.map((row, index) => `<tr data-item-row="${index}">
             <td><input class="input" data-k="itemName" value="${esc(row.itemName || '')}" placeholder="اسم الخامة/الصنف"></td>
             <td><input class="input" data-k="productType" value="${esc(row.productType || '')}" placeholder="نوع المنتج"></td>
@@ -286,7 +288,10 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             <td><input class="input num" data-k="wastePct" inputmode="decimal" value="${esc(row.wastePct === 0 || row.wastePct ? String(row.wastePct) : '')}"></td>
             <td><button class="btn btn-danger btn-sm" type="button" data-del-row="${index}">حذف</button></td>
           </tr>`).join('')}</tbody></table></div>
-          <button class="btn btn-ghost btn-sm" type="button" data-add-row style="margin-top:8px">+ إضافة بند</button>`;
+          <div class="row between" style="margin-top:8px">
+            <button class="btn btn-ghost btn-sm" type="button" data-add-row>+ إضافة بند</button>
+            <span class="small muted" data-items-total></span>
+          </div>`;
         itemsHost.querySelectorAll('[data-k]').forEach((input) => {
           input.addEventListener('input', () => {
             const rowEl = input.closest('[data-item-row]');
@@ -299,6 +304,11 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           if (!itemsState.length) itemsState.push({ itemName: '', productType: '', qty: '', usagePct: '', wastePct: '' });
           paintItems();
         }));
+        const totalEl = itemsHost.querySelector('[data-items-total]');
+        if (totalEl) {
+          const total = itemsState.reduce((sum, row) => sum + parseNum(row.qty), 0);
+          totalEl.textContent = `إجمالي الكميات: ${total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} طن — ${itemsState.length} بند`;
+        }
         const add = itemsHost.querySelector('[data-add-row]');
         if (add) add.addEventListener('click', () => {
           itemsState.push({ itemName: '', productType: '', qty: '', usagePct: '', wastePct: '' });
@@ -585,6 +595,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           itemName: String(row.itemName || '').trim(),
           productType: String(row.productType || '').trim(),
           qty: parseNum(row.qty),
+          hsCode: String(row.hsCode || '').trim(),
+          unitPrice: parseNum(row.unitPrice),
           usagePct: parseNum(row.usagePct),
           wastePct: parseNum(row.wastePct)
         }))
