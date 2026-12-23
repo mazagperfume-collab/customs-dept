@@ -561,11 +561,17 @@ export function openInboundForm(ctx, values = {}, options = {}) {
     },
     onSubmit: async (vals, helpers) => {
       if (vals.releaseType === 'سماح مؤقت') {
-        const missing = TEMP_REQUIRED.find(({ key }) => {
-          const v = vals[key];
-          if (key === 'qty') return !(parseNum(v) > 0);
-          return String(v === null || v === undefined ? '' : v).trim() === '';
-        });
+        // الخامة والمنتج والكمية بقت على بنود الشهادة مش على رأس الشهادة.
+        const rows = itemsState.filter((row) => String(row.itemName || '').trim() || parseNum(row.qty) > 0);
+        let missing = null;
+        if (!rows.length) missing = { label: 'بنود الشهادة (اسم الصنف والكمية)' };
+        else if (rows.some((row) => !String(row.materialType || '').trim())) missing = { label: 'نوع الخامة في بنود الشهادة' };
+        else if (rows.some((row) => !(parseNum(row.qty) > 0))) missing = { label: 'الكمية بالطن في بنود الشهادة' };
+        else {
+          missing = TEMP_REQUIRED
+            .filter(({ key }) => key === 'customsOffice' || key === 'guaranteeType')
+            .find(({ key }) => String(vals[key] === null || vals[key] === undefined ? '' : vals[key]).trim() === '') || null;
+        }
         if (missing) {
           helpers.error(`في «سماح مؤقت» الحقل ده إلزامي: ${missing.label}`);
           return true;
