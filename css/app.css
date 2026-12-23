@@ -643,3 +643,10 @@ input[data-money] { direction: ltr; text-align: right; font-variant-numeric: tab
 .work-year { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .work-year label { font-size: 12px; color: var(--muted, #64748b); white-space: nowrap; }
 .work-year select { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line-soft, #e2e8f0); font-size: 13px; }
+
+/* جدول بنود الشهادة — مضغوط علشان الأعمدة كلها تبان */
+.inb-items-table { font-size: 12px; }
+.inb-items-table th, .inb-items-table td { padding: 4px 6px; white-space: nowrap; }
+.inb-items-table .input { padding: 4px 6px; min-width: 62px; font-size: 12px; }
+.inb-items-table select.input { min-width: 66px; padding-left: 2px; padding-right: 2px; }
+.inb-items-table .btn-sm { padding: 3px 8px; font-size: 11px; }
