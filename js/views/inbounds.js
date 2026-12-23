@@ -925,8 +925,8 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>مصاريف التفريغ بالعملة</dt><dd>${fees.dischargeForeign ? `${fmtNum(fees.dischargeForeign)} ${esc(inb.currency || '')}` : '<span class="muted">—</span>'}</dd></div>
             <div><dt>سعر التحويل</dt><dd>${inb.exchangeRate ? fmtNum(inb.exchangeRate, 6) : '<span class="muted">—</span>'}</dd></div>
             <div><dt>القيمة المقر عنها (ج.م)</dt><dd><span class="strong">${fmtEGP(fees.base)}</span></dd></div>
-            <div><dt>ضريبة الوارد (${fmtNum(inb.dutyRate)}%)</dt><dd>${bandExempt ? pill('معفى', 'ok') : fmtEGP(fees.duty)}</dd></div>
-            <div><dt>ضريبة القيمة المضافة (${fmtNum(inb.vatRate)}%)</dt><dd>${fmtEGP(fees.vat)}</dd></div>
+            <div><dt>ضريبة الوارد</dt><dd>${bandExempt ? pill('معفى', 'ok') : fmtEGP(fees.duty)}</dd></div>
+            <div><dt>ضريبة القيمة المضافة</dt><dd>${fmtEGP(fees.vat)}</dd></div>
             <div><dt>ضريبة أ.ت.ص (${fmtNum(inb.atpRate)}%)</dt><dd>${fmtEGP(fees.atp)}</dd></div>
             <div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>
             <div><dt>رسوم أضافية</dt><dd>${fmtEGP(fees.additional)}</dd></div>
