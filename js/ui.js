@@ -726,6 +726,90 @@ export function openDoc(doc) {
   }
 }
 
+/** رابط مؤقت لملف مستند محفوظ داخل السجل. */
+function docObjectUrl(doc) {
+  const [meta, b64] = String(doc.dataUrl || '').split(',');
+  const mime = (meta.match(/data:([^;]+)/) || [])[1] || doc.mime || 'application/octet-stream';
+  const bin = atob(b64 || '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+}
+
+/** تنزيل مستند واحد (ملف داخلي أو رابط خارجي). */
+export function downloadDoc(doc) {
+  if (!doc) return;
+  if (doc.kind === 'link') {
+    openDoc(doc);
+    return;
+  }
+  if (!doc.dataUrl) return;
+  const url = docObjectUrl(doc);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = doc.name || 'مستند';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/** طباعة مستند واحد. */
+export function printDoc(doc) {
+  printDocs([doc], doc && doc.name ? doc.name : 'مستند');
+}
+
+/** طباعة مجموعة مستندات مرة واحدة. */
+export function printDocs(docs, title = 'مستندات') {
+  const files = (docs || []).filter((d) => d && d.kind === 'file' && d.dataUrl);
+  const links = (docs || []).filter((d) => d && d.kind === 'link' && d.url);
+  if (!files.length && !links.length) {
+    toast('مفيش مستندات للطباعة', 'err');
+    return;
+  }
+  const win = window.open('', '_blank');
+  if (!win) {
+    toast('المتصفح منع فتح نافذة الطباعة — اسمح بالنوافذ المنبثقة', 'err');
+    return;
+  }
+  const parts = files.map((doc) => {
+    const url = docObjectUrl(doc);
+    const isPdf = /pdf/i.test(doc.mime || '') || /\.pdf$/i.test(doc.name || '');
+    const body = isPdf
+      ? `<iframe src="${url}"></iframe>`
+      : `<img src="${url}" alt="">`;
+    return `<section>${body}<div class="cap">${esc(doc.name || 'مستند')}</div></section>`;
+  });
+  if (links.length) {
+    parts.push(`<section><h3>روابط مستندات</h3><ul>${links.map((d) => `<li>${esc(d.name || d.url)} — ${esc(d.url)}</li>`).join('')}</ul></section>`);
+  }
+  win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 12px; }
+      section { page-break-after: always; margin: 0 0 14px; }
+      section:last-child { page-break-after: auto; }
+      img { max-width: 100%; display: block; margin: 0 auto; }
+      iframe { width: 100%; height: 92vh; border: 0; }
+      .cap { font-size: 12px; color: #555; margin-top: 6px; text-align: center; }
+      h3 { font-size: 14px; }
+      ul { font-size: 12px; }
+    </style></head><body>${parts.join('')}</body></html>`);
+  win.document.close();
+  setTimeout(() => { try { win.focus(); win.print(); } catch (err) { /* المستخدم يقدر يطبع من النافذة */ } }, 900);
+}
+
+/** تنزيل مجموعة مستندات مرة واحدة (ملف ورا ملف). */
+export function downloadDocs(docs, prefix = '') {
+  const files = (docs || []).filter((d) => d && d.kind === 'file' && d.dataUrl);
+  if (!files.length) {
+    toast('مفيش ملفات محفوظة جوه السجل — الروابط بتتفتح من نفسها', 'err');
+    return;
+  }
+  files.forEach((doc, index) => {
+    setTimeout(() => downloadDoc({ ...doc, name: prefix ? `${prefix}-${doc.name || 'مستند'}` : (doc.name || 'مستند') }), index * 500);
+  });
+}
+
 export function docsBadges(docs) {
   if (!Array.isArray(docs) || !docs.length) return '<span class="muted small">لا يوجد</span>';
   return docs.map((d, i) => `<button class="pill info" data-open-doc="${i}" style="border:0;cursor:pointer;margin:2px">${d.kind === 'link' ? '🔗' : '📄'} ${esc(d.name || 'مستند')}</button>`).join(' ');
@@ -735,6 +819,44 @@ export function docsBadges(docs) {
  * إدارة مستندات سجل: عرض، فتح، حذف، وإضافة ملف صغير أو رابط.
  * onSave(newDocs) تُنفّذ الحفظ.
  */
+/** يضغط صور الموبايل الكبيرة لحد ما تدخل في حد التخزين. */
+export function compressImageFile(file, maxBytes = MAX_DOC_BYTES) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(null);
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve(null);
+      img.onload = () => {
+        const sizes = [2200, 1800, 1500, 1200, 1000, 800];
+        const qualities = [0.85, 0.7, 0.6, 0.5];
+        let best = null;
+        for (const maxSide of sizes) {
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(null);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          for (const quality of qualities) {
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            best = dataUrl;
+            if (dataUrl.length * 0.75 <= maxBytes) {
+              const name = String(file.name || 'صورة').replace(/\.[^.]+$/, '') + '.jpg';
+              resolve({ name, kind: 'file', mime: 'image/jpeg', dataUrl });
+              return;
+            }
+          }
+        }
+        resolve(best && best.length * 0.75 <= maxBytes ? { name: String(file.name || 'صورة').replace(/\.[^.]+$/, '') + '.jpg', kind: 'file', mime: 'image/jpeg', dataUrl: best } : null);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function openDocsManager({ title = 'مستندات السجل', docs = [], onSave }) {
   let list = Array.isArray(docs) ? docs.map((d) => ({ ...d })) : [];
   const modal = openModal({
@@ -742,7 +864,11 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     enterSubmit: '#doc-add-link',
     body: `
       <div class="notice" style="margin-bottom:12px">${icon('alert')}
-        <div>الملفات الصغيرة (حتى 700 كيلوبايت) تُحفظ داخل البرنامج. للملفات الكبيرة ارفعها على Google Drive وأضف الرابط بدلًا من الملف.</div>
+        <div>الملفات لحد 700 كيلوبايت بتتحفظ جوه البرنامج. صور الموبايل الكبيرة بتتصغّر أوتوماتيك وتتحفظ. ملفات PDF الأكبر من كده ارفعها على Google Drive وأضف الرابط.</div>
+      </div>
+      <div id="doc-all" class="row" style="display:none;gap:8px;margin-bottom:10px">
+        <button class="btn btn-soft btn-sm" id="doc-dl-all" type="button">${icon('download', 16)} تنزيل الكل</button>
+        <button class="btn btn-soft btn-sm" id="doc-print-all" type="button">${icon('file', 16)} طباعة الكل</button>
       </div>
       <div id="docs-list"></div>
       <div class="divider"></div>
@@ -757,7 +883,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
       <div class="row" style="margin-top:10px">
         <button class="btn btn-ghost btn-sm" id="doc-add-link" type="button">${icon('link', 16)} إضافة الرابط</button>
         <label class="btn btn-ghost btn-sm" for="doc-file">${icon('upload', 16)} إضافة ملف صغير</label>
-        <input id="doc-file" type="file" hidden>
+        <input id="doc-file" type="file" multiple hidden>
       </div>
       <div id="doc-error" class="notice warn" style="display:none;margin-top:10px"></div>`,
     footer: `<button class="btn btn-primary" data-save>حفظ المستندات</button>
@@ -780,17 +906,25 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
             </span>
             <span class="row" style="gap:6px">
               <button class="btn btn-ghost btn-sm" data-open="${i}">فتح</button>
+              <button class="btn btn-ghost btn-sm" data-dl="${i}">تنزيل</button>
+              <button class="btn btn-ghost btn-sm" data-print="${i}">طباعة</button>
               <button class="btn btn-danger btn-sm" data-remove="${i}">حذف</button>
             </span>
           </div>`).join('')}</div>`
       : `<p class="small muted">لا توجد مستندات على هذا السجل بعد.</p>`;
     listHost.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openDoc(list[Number(b.dataset.open)])));
+    listHost.querySelectorAll('[data-dl]').forEach((b) => b.addEventListener('click', () => downloadDoc(list[Number(b.dataset.dl)])));
+    listHost.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => printDoc(list[Number(b.dataset.print)])));
+    const allBox = modal.root.querySelector('#doc-all');
+    if (allBox) allBox.style.display = list.length ? 'flex' : 'none';
     listHost.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => {
       list.splice(Number(b.dataset.remove), 1);
       paint();
     }));
   };
 
+  modal.root.querySelector('#doc-dl-all').addEventListener('click', () => downloadDocs(list));
+  modal.root.querySelector('#doc-print-all').addEventListener('click', () => printDocs(list, title));
   modal.root.querySelector('#doc-add-link').addEventListener('click', () => {
     const name = modal.root.querySelector('#doc-link-name').value.trim();
     const url = modal.root.querySelector('#doc-link-url').value.trim();
@@ -802,22 +936,34 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     paint();
   });
 
-  modal.root.querySelector('#doc-file').addEventListener('change', (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    if (file.size > MAX_DOC_BYTES) {
-      showError(`حجم الملف ${Math.round(file.size / 1024)} ك.ب أكبر من 700 ك.ب. اضغطه أو ارفعه على Google Drive وأضف رابطه.`);
-      e.target.value = '';
-      return;
+  modal.root.querySelector('#doc-file').addEventListener('change', async (e) => {
+    const files = Array.from((e.target.files || []));
+    if (!files.length) return;
+    const rejected = [];
+    for (const file of files) {
+      if (file.size <= MAX_DOC_BYTES) {
+        const dataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onerror = () => resolve('');
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.readAsDataURL(file);
+        });
+        if (dataUrl) list.push({ name: file.name, kind: 'file', mime: file.type || 'application/octet-stream', dataUrl });
+        continue;
+      }
+      if (/^image\//i.test(file.type || '')) {
+        const shrunk = await compressImageFile(file);
+        if (shrunk) { list.push(shrunk); continue; }
+      }
+      rejected.push(file.name);
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      list.push({ name: file.name, kind: 'file', mime: file.type || 'application/octet-stream', dataUrl: reader.result });
+    if (rejected.length) {
+      showError(`الملفات دي أكبر من 700 ك.ب ومش صور فمش اتضافت: ${rejected.join('، ')}. ارفعها على Google Drive وأضف الرابط.`);
+    } else {
       errorBox.style.display = 'none';
-      paint();
-      e.target.value = '';
-    };
-    reader.readAsDataURL(file);
+    }
+    paint();
+    e.target.value = '';
   });
 
   modal.root.querySelector('[data-save]').addEventListener('click', async () => {

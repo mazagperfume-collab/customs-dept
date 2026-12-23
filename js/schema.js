@@ -6,7 +6,7 @@
 export const APP = {
   name: 'منظومة قسم التخليص الجمركي',
   subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
-  version: '4.2.3',
+  version: '4.3.1',
   schemaVersion: 3,
   storageKey: 'mazag_customs_dept_v3',
   defaultOrg: '',

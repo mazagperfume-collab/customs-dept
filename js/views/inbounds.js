@@ -9,7 +9,7 @@ import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS, PORTS,
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast, openModal,
   exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
-  openDocsManager, docsBadges, openDoc, yearOptions, moneyText
+  openDocsManager, docsBadges, openDoc, yearOptions, moneyText, downloadDocs, printDocs
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
@@ -965,6 +965,8 @@ export function renderInboundDetail(root, ctx, id) {
       <div class="card-body">
         <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${docsBadges(inb.docs)}
           <button class="btn btn-ghost btn-sm" data-act="docs">${icon('file', 16)} إدارة المستندات</button>
+          ${(inb.docs || []).length ? `<button class="btn btn-soft btn-sm" data-act="docs-download-all">${icon('download', 16)} تنزيل الكل</button>
+          <button class="btn btn-soft btn-sm" data-act="docs-print-all">${icon('file', 16)} طباعة الكل</button>` : ''}
         </div>
       </div>
     </div>
@@ -983,6 +985,8 @@ export function renderInboundDetail(root, ctx, id) {
     if (act.dataset.act === 'edit') openInboundForm(ctx, inb);
     if (act.dataset.act === 'audit') openInboundHistory(ctx.store.find('inbounds', inb.id) || inb);
     if (act.dataset.act === 'docs') openInboundDocs(ctx, inb);
+    if (act.dataset.act === 'docs-download-all') downloadDocs(inb.docs || [], `مستندات-${inb.certNo || ''}`.trim());
+    if (act.dataset.act === 'docs-print-all') printDocs(inb.docs || [], `مستندات شهادة ${inb.certNo || ''}`);
     if (act.dataset.act === 'pick-shipment') chooseCertificateShipment(ctx, inb);
     if (act.dataset.act === 'unlink-shipment') clearShipmentLink(ctx, inb);
     if (act.dataset.act === 'del') {
