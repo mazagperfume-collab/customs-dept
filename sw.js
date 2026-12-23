@@ -1,5 +1,5 @@
 /* عامل الخدمة: تحديث فوري للملفات من الشبكة، ونسخة محفوظة للعمل بدون إنترنت. */
-const CACHE = 'customs-dept-v83';
+const CACHE = 'customs-dept-v84';
 const SHELL = [
   './',
   './index.html',

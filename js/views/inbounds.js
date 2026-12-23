@@ -241,6 +241,10 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   let atpManual = Boolean(values.atpManual);
   const rates = { duty: parseNum(values.dutyRate), vat: parseNum(values.vatRate), atp: 1 };
   const autofillFields = Object.keys(inboundFromShipment({}));
+  // بنود الشهادة بتتعاش جوه onReady؛ onSubmit بيقرأ من نفس المرجع.
+  let itemsStateRef = [];
+  const itemsValueNow = () => itemsStateRef.reduce((sum, row) => sum + (parseNum(row.qty) * parseNum(row.unitPrice)), 0);
+  const itemsCurrencyNow = () => ((itemsStateRef[0] && String(itemsStateRef[0].currency || '').trim()) || 'USD');
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
     fields: withLegacyOffice([{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields(data).map((field) => ({ ...field,
@@ -280,6 +284,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             wastePct: values.wastePct || ''
           }];
       let itemsState = itemsSeed;
+      itemsStateRef = itemsState;
       const paintItems = () => {
         if (!itemsHost) return;
         itemsHost.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr>
@@ -327,8 +332,6 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         });
       };
       paintItems();
-      const itemsValueNow = () => itemsState.reduce((sum, row) => sum + (parseNum(row.qty) * parseNum(row.unitPrice)), 0);
-      const itemsCurrencyNow = () => ((itemsState[0] && String(itemsState[0].currency || '').trim()) || 'USD');
       const feePanel = document.createElement('div');
       feePanel.id = 'inb-fees';
       feePanel.className = 'notice inb-fees';
@@ -562,7 +565,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
     onSubmit: async (vals, helpers) => {
       if (vals.releaseType === 'سماح مؤقت') {
         // الخامة والمنتج والكمية بقت على بنود الشهادة مش على رأس الشهادة.
-        const rows = itemsState.filter((row) => String(row.itemName || '').trim() || parseNum(row.qty) > 0);
+        const rows = itemsStateRef.filter((row) => String(row.itemName || '').trim() || parseNum(row.qty) > 0);
         let missing = null;
         if (!rows.length) missing = { label: 'بنود الشهادة (اسم الصنف والكمية)' };
         else if (rows.some((row) => !String(row.materialType || '').trim())) missing = { label: 'نوع الخامة في بنود الشهادة' };
@@ -609,7 +612,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const hsBand = hsDigits
         ? (data.hs || []).find((h) => hsCodeDigits(h.num) === hsDigits || hsCodeDigits(h.code) === hsDigits) || null
         : null;
-      const cleanItems = itemsState
+      const cleanItems = itemsStateRef
         .map((row) => ({
           itemName: String(row.itemName || '').trim(),
           productType: String(row.productType || '').trim(),
