@@ -177,8 +177,6 @@ export function inboundFields(data = {}) {
     { name: 'bankDocsDate', label: 'تاريخ استلام المستندات من البنك', type: 'date' },
     { type: 'note', label: 'الرسوم الجمركية', help: 'الترتيب زي مستند الجمرك: الفاتورة والتفريغ ← القيمة المقر عنها بالمصري ← الضرائب والرسوم ← الإجمالي ← الأمانة ← القطعي.' },
     { name: 'hsCode', label: 'البند الجمركي', type: 'combo', options: hsCodeOptions, placeholder: '3904.10.00.00', help: 'اختار بند من المكتبة أو اكتب رقم البند بالعشرة أرقام. الضرائب والاتفاقيات بتتقرأ من البند الجمركي.' },
-    { name: 'currency', label: 'العملة', type: 'select', options: CURRENCIES },
-    { name: 'invoiceValueForeign', label: 'قيمة الفاتورة بالعملة', type: 'number', step: '0.01' },
     { name: 'dischargeCostForeign', label: 'مصاريف التفريغ بالعملة', type: 'number', step: '0.01', help: 'بنفس عملة الفاتورة، وبتتحول بنفس سعر التحويل.' },
     { name: 'exchangeRate', label: 'سعر التحويل', type: 'number', step: '0.0001', help: 'سعر واحد لقيمة الفاتورة ومصاريف التفريغ مع بعض.' },
     { name: 'declaredValueView', label: 'القيمة المقر عنها (ج.م)', type: 'number', readonly: true, help: '= (قيمة الفاتورة + مصاريف التفريغ) × سعر التحويل — بتتحسب لوحدها.' },
@@ -199,11 +197,6 @@ export function inboundFields(data = {}) {
     { name: 'shipmentType', label: 'نوع الشحن', type: 'select', options: INBOUND_SHIPMENT_TYPES, allowBlank: true, blankLabel: 'اختر نوع الشحن' },
     { name: 'shippingPort', label: 'ميناء الشحن', type: 'select', options: PORTS.filter((p) => p !== 'أخرى'), allowBlank: true, blankLabel: 'اختر الميناء' },
     { name: 'shippingDate', label: 'تاريخ الشحن', type: 'date' },
-    { name: 'materialName', label: 'نوع الخامة' },
-    { name: 'productType', label: 'نوع المنتج' },
-    { name: 'itemName', label: 'اسم الصنف' },
-    { name: 'qty', label: 'الكمية بالطن', type: 'number', step: '0.001' },
-    { name: 'unitPrice', label: 'سعر الوحدة (ج.م / طن)', type: 'number', step: '0.01' },
     { name: 'customsOffice', label: 'الجمرك', type: 'select', options: CUSTOMS_OFFICES, allowBlank: true, blankLabel: 'اختر الجمرك' },
     { name: 'guaranteeType', label: 'نوع الضمان', type: 'select', options: GUARANTEE_TYPES.map((g) => ({ value: g, label: GUARANTEE_LABELS[g] })) },
     { name: 'bankName', label: 'البنك' },
@@ -211,11 +204,9 @@ export function inboundFields(data = {}) {
     { name: 'guaranteeExpiry', label: 'تاريخ انتهاء الضمان', type: 'date', required: true },
     { name: 'guaranteeNo', label: 'رقم خطاب الضمان' },
     { name: 'taxValue', label: 'قيمة الضمان (ج.م)', type: 'number', required: true, step: '0.01' },
+    { name: 'guaranteeGapView', label: 'الفرق بين قيمة الضمان ورسوم الأمانة (ج.م)', type: 'number', readonly: true, help: '= قيمة الضمان − قيمة رسوم الأمانة. لو الأمانة أكبر من الضمان بيظهر بالسالب.' },
     { name: 'controlSubDate', label: 'تاريخ تقديم الرقابة', type: 'date' },
     { name: 'controlLetterNo', label: 'رقم خطاب الرقابة' },
-    { type: 'note', label: 'بنود الشهادة (الخامات) والنسب', help: 'كل بند في الشهادة ليه نسبته: نسبة الاستخدام ونسبة الهالك. لو الشهادة فيها صنفين، ضيف سطرين.' },
-    { name: 'itemsEditor', type: 'custom', render: () => '<div id="inb-items"></div>' },
-    { name: 'guaranteeGapView', label: 'الفرق بين قيمة الضمان ورسوم الأمانة (ج.م)', type: 'number', readonly: true, help: '= قيمة الضمان − قيمة رسوم الأمانة. لو الأمانة أكبر من الضمان بيظهر بالسالب.' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
   ];
 }
@@ -262,8 +253,19 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const input = modal.root.querySelector('#f_acid');
       autofill = bindAcidAutofill(modal.root, autofillFields, values.acidAutofill, values.acidAutofillManual);
       fxRef = bindCertificateRate(modal.root, values);
-      // محرر بنود الشهادة (كل بند ليه نسبة استخدام ونسبة هالك)
-      const itemsHost = modal.root.querySelector('#inb-items');
+      // قسم بنود الشهادة (كل بند ليه نسبة استخدام ونسبة هالك) — بيتحط لوحده تحت
+      const itemsSection = document.createElement('div');
+      itemsSection.className = 'card';
+      itemsSection.style.marginTop = '14px';
+      itemsSection.innerHTML = `<div class="card-head"><h2>بنود الشهادة (الخامات) والنسب</h2><span class="hint">سطر لكل صنف</span></div><div class="card-body"><div id="inb-items"></div></div>`;
+      const notesField = modal.root.querySelector('#f_notes');
+      const notesWrap = notesField && notesField.closest('.field');
+      if (notesWrap && notesWrap.parentNode) notesWrap.parentNode.insertBefore(itemsSection, notesWrap);
+      else {
+        const formEl = modal.root.querySelector('#modal-form');
+        if (formEl) formEl.appendChild(itemsSection);
+      }
+      const itemsHost = itemsSection.querySelector('#inb-items');
       const itemsSeed = Array.isArray(values.items) && values.items.length
         ? values.items.map((row) => ({ ...row }))
         : [{
@@ -317,6 +319,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         });
       };
       paintItems();
+      const itemsValueNow = () => itemsState.reduce((sum, row) => sum + (parseNum(row.qty) * parseNum(row.unitPrice)), 0);
+      const itemsCurrencyNow = () => ((itemsState[0] && String(itemsState[0].currency || '').trim()) || 'USD');
       const feePanel = document.createElement('div');
       feePanel.id = 'inb-fees';
       feePanel.className = 'notice inb-fees';
@@ -328,7 +332,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       let settingAmanah = false;
       const paintFees = () => {
         const f = invoiceFees({
-          invoiceValueForeign: fieldNum('f_invoiceValueForeign'), exchangeRate: fieldNum('f_exchangeRate'),
+          invoiceValueForeign: itemsValueNow(), currency: itemsCurrencyNow(), exchangeRate: fieldNum('f_exchangeRate'),
           dutyRate: rates.duty, vatRate: rates.vat, devRate: fieldNum('f_devRate'), atpRate: rates.atp,
           dutyManual, dutyAmount: fieldNum('f_dutyAmount'),
           vatManual, vatAmount: fieldNum('f_vatAmount'),
@@ -336,7 +340,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           otherFees: fieldNum('f_otherFees'),
           additionalFees: fieldNum('f_additionalFees'),
           amanah: fieldNum('f_amanah'),
-          dumpRate: fieldNum('f_dumpRate'), dumpPerTon: fieldNum('f_dumpPerTon'), qty: fieldNum('f_qty'),
+          dumpRate: fieldNum('f_dumpRate'), dumpPerTon: fieldNum('f_dumpPerTon'), qty: itemsState.reduce((sum, row) => sum + parseNum(row.qty), 0),
           dischargeCostForeign: fieldNum('f_dischargeCostForeign'),
           releaseType: fieldVal('f_releaseType')
         });
@@ -389,8 +393,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         const exemptDuty = rates.duty === 0;
         const line = (label, value, strong) => `<div class="small" style="display:flex;justify-content:space-between;gap:12px"><span>${esc(label)}</span><b>${strong ? `<span class="strong">${value}</span>` : value}</b></div>`;
         feePanel.innerHTML = `${icon('money', 16)}<div style="flex:1">
-          ${line('قيمة الفاتورة بالعملة', `${fmtNum(f.foreign)} ${esc(fieldVal('f_currency'))}`)}
-          ${line('مصاريف التفريغ بالعملة', `${fmtNum(f.dischargeForeign)} ${esc(fieldVal('f_currency'))}`)}
+          ${line('قيمة الفاتورة بالعملة', `${fmtNum(f.foreign)} ${esc(itemsCurrencyNow())}`)}
+          ${line('مصاريف التفريغ بالعملة', `${fmtNum(f.dischargeForeign)} ${esc(itemsCurrencyNow())}`)}
           ${line('سعر التحويل', fmtNum(f.rate, 4))}
           ${line('القيمة المقر عنها (ج.م)', fmtEGP(f.base), true)}
           ${line('ضريبة الوارد', exemptDuty ? 'معفى' : fmtEGP(f.duty))}
@@ -501,7 +505,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         el.addEventListener('input', paintFees);
         el.addEventListener('change', paintFees);
       });
-      const curEl = modal.root.querySelector('#f_currency');
+      const curEl = null; // العملة بقت على البنود
       if (curEl) {
         curEl.addEventListener('change', () => {
           if (curEl.value === 'EGP') {
