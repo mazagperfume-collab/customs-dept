@@ -28,13 +28,27 @@ const state = { q: '', year: '', guarantee: '' };
 export const FEE_COLUMNS = [
   'البند الجمركي', 'العملة', 'قيمة الفاتورة بالعملة', 'مصاريف التفريغ بالعملة', 'سعر التحويل',
   'القيمة المقر عنها (ج.م)', 'ضريبة الوارد', 'ضريبة القيمة المضافة', 'ضريبة أ.ت.ص', 'رسم الإغراق',
-  'رسوم أضافية', 'رسوم أخرى', 'إجمالى الرسوم الجمركية', 'قيمة رسوم الأمانة', 'قيمة الرسوم قطعى'
+  'رسوم أضافية', 'رسوم أخرى', 'إجمالى الرسوم الجمركية', 'قيمة الرسوم قطعى', 'قيمة رسوم الأمانة'
 ];
 
-export function feeRow(inb, f, s) {
+/** أعمدة الضمان في تصدير Excel وقالب الاستيراد — بتيجي بعد أعمدة الرسوم. */
+export const GUARANTEE_COLUMNS = [
+  'نوع الضمان', 'البنك', 'تاريخ بدء الضمان', 'تاريخ انتهاء الضمان', 'رقم الضمان',
+  'قيمة الضمان', 'المتبقى من الضمان', 'المتبقى من الكمية'
+];
+
+export function guaranteeRow(inb, s) {
+  return [
+    GUARANTEE_LABELS[inb.guaranteeType] || inb.guaranteeType, inb.bankName,
+    fmtDate(inb.guaranteeDate), fmtDate(inb.guaranteeExpiry), inb.guaranteeNo,
+    parseNum(inb.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0
+  ];
+}
+
+export function feeRow(inb, f) {
   return [
     inb.hsCode, inb.currency, f.foreign, f.dischargeForeign, parseNum(inb.exchangeRate),
-    f.base, f.duty, f.vat, f.atp, f.dump, f.additional, f.other, f.grandTotal, f.amanah, f.cashDue
+    f.base, f.duty, f.vat, f.atp, f.dump, f.additional, f.other, f.grandTotal, f.cashDue, f.amanah
   ];
 }
 
@@ -42,15 +56,15 @@ export function feeRow(inb, f, s) {
 export const INBOUND_TEMPLATE = {
   filename: 'قالب_بيانات_الوارد.xlsx',
   columns: ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'وصول المصنع', 'أسم المورد', 'رقم الفاتوره',
-    'تاريخ الفاتورة', 'نوع الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'سعر الوحدة', 'الجمرك', 'نوع الضمان',
-    'البنك', 'تاريخ الضمان', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', ...FEE_COLUMNS],
+    'تاريخ الفاتورة', 'نوع الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'سعر الوحدة', 'الجمرك',
+    ...FEE_COLUMNS, ...GUARANTEE_COLUMNS],
   sample: {
     'م': 1, 'رقم الافراج': '00000 / 2026', 'السنة': 2026, 'نوع الافراج': 'سماح مؤقت', 'تاريخ الافراج': '01/03/2026',
     'وصول المصنع': '05/03/2026', 'أسم المورد': 'مورد تجريبي', 'رقم الفاتوره': 'INV-TEST-000',
     'تاريخ الفاتورة': '20/02/2026', 'نوع الخامة': 'خامة تجريبية', 'نوع المنتج': 'منتج تجريبي', 'اسم الصنف': 'صنف تجريبي',
     'الكمية بالطن': 25, 'سعر الوحدة': 1000, 'الجمرك': CUSTOMS_OFFICES[0],
-    'نوع الضمان': 'خطاب ضمان بنكي', 'البنك': 'بنك تجريبي', 'تاريخ الضمان': '25/02/2026',
-    'تاريخ انتهاء الضمان': '01/03/2027', 'رقم خطاب الضمان': 'LG-TEST-000', 'قيمة الضمان': 1000
+    'نوع الضمان': 'خطاب ضمان بنكي', 'البنك': 'بنك تجريبي', 'تاريخ بدء الضمان': '25/02/2026',
+    'تاريخ انتهاء الضمان': '01/03/2027', 'رقم الضمان': 'LG-TEST-000', 'قيمة الضمان': 1000
   }
 };
 
@@ -617,7 +631,7 @@ export default {
       importModal({
         title: 'استيراد شهادات وارد من Excel',
         template: INBOUND_TEMPLATE,
-        help: 'الصف الأول يجب أن يحتوي العناوين: رقم الافراج، السنة، تاريخ الافراج، المورد، الخامة، نوع المنتج، الكمية بالطن، الجمرك، نوع الضمان، البنك، تاريخ انتهاء الضمان، رقم خطاب الضمان، قيمة الضمان.',
+        help: 'الصف الأول يجب أن يحتوي العناوين: رقم الافراج، السنة، تاريخ الافراج، المورد، الخامة، نوع المنتج، الكمية بالطن، الجمرك، نوع الضمان، البنك، تاريخ بدء الضمان، تاريخ انتهاء الضمان، رقم الضمان، قيمة الضمان.',
         mapRow: (o) => {
           const certNo = pick(o, ['رقم الافراج', 'رقم الإفراج', 'رقم الشهادة', 'certNo']);
           if (!certNo) return null;
@@ -640,9 +654,9 @@ export default {
             customsOffice: pick(o, ['الجمرك', 'customsOffice']),
             guaranteeType: guarantee(pick(o, ['نوع الضمان', 'guaranteeType'])),
             bankName: pick(o, ['البنك', 'bankName']),
-            guaranteeDate: pick(o, ['تاريخ الضمان', 'guaranteeDate']),
+            guaranteeDate: pick(o, ['تاريخ بدء الضمان', 'تاريخ الضمان', 'guaranteeDate']),
             guaranteeExpiry: pick(o, ['تاريخ انتهاء الضمان', 'guaranteeExpiry']),
-            guaranteeNo: pick(o, ['رقم خطاب الضمان', 'guaranteeNo']),
+            guaranteeNo: pick(o, ['رقم الضمان', 'رقم خطاب الضمان', 'guaranteeNo']),
             taxValue: parseNum(pick(o, ['قيمة الضمان', 'taxValue']))
           };
         },
@@ -654,11 +668,11 @@ export default {
       });
     }
     if (action === 'export') {
-      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', ...FEE_COLUMNS]];
+      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', ...FEE_COLUMNS, ...GUARANTEE_COLUMNS]];
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
-        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, GUARANTEE_LABELS[i.guaranteeType] || i.guaranteeType, i.bankName, fmtDate(i.guaranteeExpiry), i.guaranteeNo, parseNum(i.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, ...feeRow(i, f, s)]);
+        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, ...feeRow(i, f), ...guaranteeRow(i, s)]);
       });
       exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows }]);
     }
