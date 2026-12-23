@@ -789,22 +789,26 @@ export default {
       });
     }
     if (action === 'export') {
-      const CERT_COLUMNS = ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'الجمرك', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة'];
+      const CERT_COLUMNS = ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'الجمرك', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة', 'إجمالي كمية الشهادة (طن)'];
       const ITEM_COLUMNS = ['اسم الصنف', 'نوع المنتج', 'البند الجمركي (الصنف)', 'الكمية بالطن', 'سعر الوحدة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)'];
       const rows = [[...CERT_COLUMNS, ...ITEM_COLUMNS, ...FEE_COLUMNS, ...GUARANTEE_COLUMNS]];
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
-        const certCells = [i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, fmtDate(i.controlSubDate), i.controlLetterNo || ''];
+        const certCells = [i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, fmtDate(i.controlSubDate), i.controlLetterNo || '', parseNum(i.qty)];
         const certItems = (Array.isArray(i.items) && i.items.length)
           ? i.items
           : [{ itemName: i.itemName, productType: i.productType, hsCode: i.hsCode, qty: parseNum(i.qty), unitPrice: parseNum(i.unitPrice), usagePct: parseNum(i.usagePct), wastePct: parseNum(i.wastePct) }];
-        certItems.forEach((row) => {
+        certItems.forEach((row, itemIndex) => {
+          // أعمدة الرسوم والضمان على مستوى الشهادة: بتتكتب في أول سطر بس عشان أي جمع يطلع صح.
+          const certLevel = itemIndex === 0
+            ? [...feeRow(i, f), ...guaranteeRow(i, s, f)]
+            : Array(FEE_COLUMNS.length + GUARANTEE_COLUMNS.length).fill('');
           rows.push([
             ...certCells,
             row.itemName || '', row.productType || '', row.hsCode || '',
             parseNum(row.qty), parseNum(row.unitPrice), parseNum(row.usagePct), parseNum(row.wastePct),
-            ...feeRow(i, f), ...guaranteeRow(i, s, f)
+            ...certLevel
           ]);
         });
       });
@@ -814,7 +818,16 @@ export default {
       for (let c = 0; c < FEE_COLUMNS.length; c += 1) if (feeStart + c !== rateCol) moneyCols.push(feeStart + c);
       const gStart = feeStart + FEE_COLUMNS.length;
       moneyCols.push(gStart + 5, gStart + 6, gStart + 8); // قيمة الضمان، المتبقى من الضمان، الفرق
-      exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows, moneyCols, colFormats: { [rateCol]: '#,##0.0000' } }]);
+      const note = [
+        ['ملاحظة على تصدير شهادات الوارد'],
+        ['كل سطر = بند من بنود الشهادة. الشهادة اللي فيها أكتر من بند بتطلع أكتر من سطر بنفس رقم الافراج.'],
+        ['أعمدة الرسوم والضمان (من «البند الجمركي» بعد أعمدة الصنف لحد آخر عمود) على مستوى الشهادة، وبتتكتب في أول سطر بس — باقي سطور نفس الشهادة فاضية فيها عشان الجمع يطلع صح.'],
+        ['عمود «إجمالي كمية الشهادة (طن)» = مجموع كميات كل بنود الشهادة، وبيتكرر في كل سطر.']
+      ];
+      exportXLSX('شهادات_الوارد.xlsx', [
+        { name: 'شهادات الوارد', rows, moneyCols, colFormats: { [rateCol]: '#,##0.0000' } },
+        { name: 'ملاحظة', rows: note }
+      ]);
     }
   },
 
