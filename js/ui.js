@@ -675,15 +675,49 @@ export function readSheetFile(file) {
 }
 
 /** يقرأ أول ورقة في ملف Excel/CSV ككائنات مفتاحها عناوين الأعمدة. */
-export async function readSheetObjects(file) {
-  const rows = await readSheetFile(file);
-  if (!rows.length) return [];
-  const headers = rows[0].map((h) => String(h || '').trim());
-  return rows.slice(1).map((r) => {
+export function readWorkbook(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة الملف'));
+    reader.onload = () => {
+      try {
+        if (!window.XLSX) throw new Error('مكتبة Excel غير محمّلة');
+        const data = new Uint8Array(reader.result);
+        const wb = window.XLSX.read(data, { type: 'array' });
+        const sheets = wb.SheetNames.map((name) => {
+          const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' })
+            .filter((r) => r.some((c) => String(c).trim() !== ''));
+          return { name, rows };
+        });
+        resolve({ sheets });
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+/** يقرأ الملف كله: بيختار الورقة اللي فيها بيانات أكتر، ويلاقي صف العناوين حتى لو مش أول صف. */
+export async function readSheetObjectsDetailed(file) {
+  const { sheets } = await readWorkbook(file);
+  const withData = sheets.filter((s) => s.rows.length);
+  if (!withData.length) return { objects: [], sheet: '', sheetCount: sheets.length, headerRow: 0 };
+  const best = withData.reduce((a, b) => (b.rows.length > a.rows.length ? b : a), withData[0]);
+  const headerIndex = best.rows.findIndex((r) => r.filter((c) => String(c).trim() !== '').length >= 2);
+  if (headerIndex < 0) return { objects: [], sheet: best.name, sheetCount: sheets.length, headerRow: 0 };
+  const headers = best.rows[headerIndex].map((h) => String(h || '').trim());
+  const objects = best.rows.slice(headerIndex + 1).map((r) => {
     const obj = {};
     headers.forEach((h, i) => { if (h) obj[h] = r[i] === undefined ? '' : r[i]; });
     return obj;
   }).filter((o) => Object.values(o).some((v) => String(v).trim() !== ''));
+  return { objects, sheet: best.name, sheetCount: sheets.length, headerRow: headerIndex + 1 };
+}
+
+export async function readSheetObjects(file) {
+  const { objects } = await readSheetObjectsDetailed(file);
+  return objects;
 }
 
 export function readJSONFile(file) {
@@ -1068,7 +1102,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
  * نافذة استيراد موحّدة.
  * mapRow(obj) ترجع سجلًا أو null. onImport(records) تنفّذ الحفظ.
  */
-export function importModal({ title, help, mapRow, onImport, template = null }) {
+export function importModal({ title, help, mapRow, plan = null, onImport, template = null }) {
   const modal = openModal({
     title,
     body: `
@@ -1097,16 +1131,42 @@ export function importModal({ title, help, mapRow, onImport, template = null }) 
     if (!file) return;
     preview.textContent = 'جارٍ القراءة…';
     try {
-      const objects = await readSheetObjects(file);
-      records = objects.map(mapRow).filter(Boolean);
+      const read = await readSheetObjectsDetailed(file);
+      const objects = read.objects;
+      let dropped = [];
+      if (plan) {
+        const built = plan(objects);
+        records = built.records;
+        dropped = built.dropped || [];
+      } else {
+        records = objects.map(mapRow).filter(Boolean);
+        dropped = objects.filter((o) => !mapRow(o)).map((o) => ({ row: o, reason: 'صف غير مفهوم' }));
+      }
       if (!records.length) {
-        preview.innerHTML = `<div style="color:#a9202d;white-space:pre-line">لم أتعرف على أي صف صالح. تأكد أن الصف الأول يحتوي عناوين الأعمدة.</div>`;
+        preview.innerHTML = `<div style="color:#a9202d;white-space:pre-line">لم أتعرف على أي صف صالح في الملف. تأكد أن فيه صف عناوين (زي رقم الافراج والكمية).</div>`;
         runBtn.disabled = true;
         return;
       }
-      const headers = Object.keys(objects[0]).slice(0, 8).join(' | ');
-      preview.innerHTML = `تم التعرف على <b>${records.length}</b> صفًا صالحًا من ${objects.length}.
-        <div class="muted" style="margin-top:6px">الأعمدة: ${esc(headers)}</div>`;
+      const headers = Object.keys(objects[0] || {}).slice(0, 8).join(' | ');
+      const droppedNote = dropped.length
+        ? `<div style="margin-top:8px;color:#a9202d">اتخطى ${dropped.length} صف. أول ${Math.min(5, dropped.length)}:
+            <ul style="margin:4px 0 0 18px;padding:0">${dropped.slice(0, 5).map((d) => `<li>صف ${d.rowNo ? d.rowNo : ''}: ${esc(d.reason)}</li>`).join('')}</ul>
+            <button class="btn btn-ghost btn-sm" type="button" data-drop>تنزيل الصفوف اللي اتخطت</button>
+          </div>`
+        : '';
+      preview.innerHTML = `قرأت <b>${objects.length}</b> صف من ورقة «${esc(read.sheet)}»${read.sheetCount > 1 ? ` (الملف فيه ${read.sheetCount} ورقة، ودي اللي فيها بيانات أكتر)` : ''}.
+        هيتعمل <b>${records.length}</b> شهادة/سجل.
+        <div class="muted" style="margin-top:6px">الأعمدة: ${esc(headers)}</div>${droppedNote}`;
+      const dropBtn = preview.querySelector('[data-drop]');
+      if (dropBtn) {
+        dropBtn.addEventListener('click', () => {
+          const keys = [...new Set(dropped.flatMap((d) => Object.keys(d.row || {})))];
+          const rows = [['رقم الصف', 'سبب التخطي', ...keys], ...dropped.map((d) => [d.rowNo || '', d.reason, ...keys.map((k) => (d.row || {})[k] === undefined ? '' : (d.row || {})[k]])];
+          const wb = window.XLSX.utils.book_new();
+          window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(rows), 'صفوف اتخطت');
+          window.XLSX.writeFile(wb, 'صفوف_اتخطت.xlsx');
+        });
+      }
       runBtn.disabled = false;
     } catch (err) {
       preview.innerHTML = `<div style="color:#a9202d;white-space:pre-line">${esc(err.message || 'تعذر قراءة الملف')}</div>`;

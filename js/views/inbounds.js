@@ -758,94 +758,105 @@ export default {
         title: 'استيراد شهادات وارد من Excel',
         template: INBOUND_TEMPLATE,
         help: 'الصف الأول لازم يكون فيه العناوين: رقم الافراج، السنة، تاريخ الافراج، المورد، نوع الخامة، نوع المنتج، اسم الصنف، العملة، الكمية بالطن، سعر الوحدة بالعملة، نسبة الاستخدام، نسبة الهالك، الجمرك، نوع الضمان، البنك، تاريخ بدء الضمان، تاريخ انتهاء الضمان، رقم الضمان، قيمة الضمان. كل سطر = بند، والسطور اللي بنفس رقم الافراج تتجمع في شهادة واحدة. الملفات القديمة (سطر واحد لكل شهادة) بتتقرأ عادي.',
-        mapRow: (() => {
-          // ملف التصدير بيكتب خانات الشهادة في أول سطر بس؛ السطور اللي بعده بنود لنفس الشهادة.
-          let lastCert = null;
+        plan: (objects) => {
+          // كل سطر = بند. سطور الشهادة الواحدة بتتجمع لو نفس رقم الافراج والسنة ونفس بيانات الشهادة.
           const readItem = (o) => ({
             materialType: pick(o, ['نوع الخامة', 'الخامة', 'materialType', 'materialName']),
             productType: pick(o, ['نوع المنتج', 'productType']),
             itemName: pick(o, ['اسم الصنف', 'الصنف', 'itemName']),
+            hsCode: pick(o, ['البند الجمركي', 'hsCode']),
             currency: pick(o, ['العملة', 'currency']),
             qty: parseNum(pick(o, ['الكمية بالطن', 'الكمية', 'qty'])),
             unitPrice: parseNum(pick(o, ['سعر الوحدة بالعملة', 'سعر الوحدة', 'unitPrice'])),
             usagePct: parseNum(pick(o, ['نسبة الاستخدام (%)', 'نسبة الاستخدام', 'usagePct'])),
             wastePct: parseNum(pick(o, ['نسبة الهالك (%)', 'نسبة الهالك', 'wastePct']))
           });
-          return (o) => {
-          const certNo = pick(o, ['رقم الافراج', 'رقم الإفراج', 'رقم الشهادة', 'certNo']);
-          if (!certNo) {
+          const yearOf = (release, certNo) => {
+            const iso = dmyToISO(release);
+            if (iso) return iso.slice(0, 4);
+            const m = String(release || certNo || '').match(/(19|20)\d{2}/);
+            return m ? m[0] : '';
+          };
+          const certificates = [];
+          const bySignature = new Map();
+          const dropped = [];
+          let serial = nextSerial(ctx.data);
+          objects.forEach((o, index) => {
+            const rowNo = index + 2;
+            const certNo = pick(o, ['رقم الافراج', 'رقم الإفراج', 'رقم الشهادة', 'certNo']);
             const item = readItem(o);
-            if (!lastCert || (!item.itemName && !item.qty)) return null;
-            return { ...lastCert, ...item };
-          }
-          const release = pick(o, ['تاريخ الافراج', 'تاريخ الإفراج', 'releaseDate']);
-          const row = {
-            serialNo: parseNum(pick(o, ['م', 'المسلسل', 'serialNo'])) || '',
-            certNo,
-            year: pick(o, ['السنة', 'year']) || (release ? release.slice(0, 4) : ''),
-            releaseType: pick(o, ['نوع الافراج', 'نوع الإفراج', 'releaseType']),
-            releaseDate: release,
-            factoryArrival: pick(o, ['وصول المصنع', 'factoryArrival']),
-            supplierName: pick(o, ['المورد', 'أسم المورد', 'اسم المورد', 'supplierName']),
-            invoiceNo: pick(o, ['رقم الفاتوره', 'رقم الفاتورة', 'invoiceNo']),
-            invoiceDate: pick(o, ['تاريخ الفاتورة', 'invoiceDate']),
-            materialType: pick(o, ['نوع الخامة', 'الخامة', 'materialType', 'materialName']),
-            materialName: pick(o, ['نوع الخامة', 'الخامة', 'materialName']),
-            productType: pick(o, ['نوع المنتج', 'productType']),
-            itemName: pick(o, ['اسم الصنف', 'الصنف', 'itemName']),
-            qty: parseNum(pick(o, ['الكمية بالطن', 'الكمية', 'qty'])),
-            unitPrice: parseNum(pick(o, ['سعر الوحدة بالعملة', 'سعر الوحدة', 'unitPrice'])),
-            currency: pick(o, ['العملة', 'currency']),
-            customsOffice: pick(o, ['الجمرك', 'customsOffice']),
-            guaranteeType: guarantee(pick(o, ['نوع الضمان', 'guaranteeType'])),
-            bankName: pick(o, ['البنك', 'bankName']),
-            guaranteeDate: pick(o, ['تاريخ بدء الضمان', 'تاريخ الضمان', 'guaranteeDate']),
-            guaranteeExpiry: pick(o, ['تاريخ انتهاء الضمان', 'guaranteeExpiry']),
-            guaranteeNo: pick(o, ['رقم الضمان', 'رقم خطاب الضمان', 'guaranteeNo']),
-            taxValue: parseNum(pick(o, ['قيمة الضمان', 'taxValue'])),
-            controlSubDate: dmyToISO(pick(o, ['تاريخ تقديم الرقابة', 'controlSubDate'])) || pick(o, ['تاريخ تقديم الرقابة', 'controlSubDate']),
-            controlLetterNo: pick(o, ['رقم خطاب الرقابة', 'controlLetterNo']),
-            usagePct: parseNum(pick(o, ['نسبة الاستخدام (%)', 'نسبة الاستخدام', 'usagePct'])),
-            wastePct: parseNum(pick(o, ['نسبة الهالك (%)', 'نسبة الهالك', 'wastePct']))
-          };
-          lastCert = row;
-          return row;
-          };
-        })(),
-        onImport: async (records) => {
-          // كل سطر في الملف = بند؛ السطور اللي بنفس رقم الافراج والسنة تتجمع في شهادة واحدة.
-          const groups = new Map();
-          records.forEach((row) => {
-            const key = `${String(row.certNo || '').trim()}||${String(row.year || '').trim()}`;
-            if (!groups.has(key)) groups.set(key, { cert: row, items: [] });
-            const group = groups.get(key);
-            group.items.push({
-              materialType: String(row.materialType || '').trim(),
-              itemName: String(row.itemName || '').trim(),
-              productType: String(row.productType || '').trim(),
-              currency: String(row.currency || '').trim() || 'USD',
-              hsCode: String(row.hsCode || '').trim(),
-              qty: parseNum(row.qty),
-              unitPrice: parseNum(row.unitPrice),
-              usagePct: parseNum(row.usagePct),
-              wastePct: parseNum(row.wastePct)
-            });
+            const hasItem = Boolean(item.itemName || item.materialType || item.qty);
+            if (!certNo) {
+              if (!certificates.length || !hasItem) {
+                dropped.push({ rowNo, row: o, reason: !certificates.length ? 'من غير رقم افراج (ومفيش شهادة قبله)' : 'من غير رقم افراج ومن غير بيانات بند' });
+                return;
+              }
+              certificates[certificates.length - 1].items.push(item);
+              return;
+            }
+            const release = pick(o, ['تاريخ الافراج', 'تاريخ الإفراج', 'releaseDate']);
+            const year = pick(o, ['السنة', 'year']) || yearOf(release, certNo);
+            const cert = {
+              serialNo: parseNum(pick(o, ['م', 'المسلسل', 'serialNo'])) || serial,
+              certNo,
+              year,
+              releaseType: pick(o, ['نوع الافراج', 'نوع الإفراج', 'releaseType']),
+              releaseDate: release,
+              factoryArrival: pick(o, ['وصول المصنع', 'factoryArrival']),
+              supplierName: pick(o, ['المورد', 'أسم المورد', 'اسم المورد', 'supplierName']),
+              invoiceNo: pick(o, ['رقم الفاتوره', 'رقم الفاتورة', 'invoiceNo']),
+              invoiceDate: pick(o, ['تاريخ الفاتورة', 'invoiceDate']),
+              customsOffice: pick(o, ['الجمرك', 'customsOffice']),
+              brokerOffice: pick(o, ['مكتب التخليص', 'brokerOffice']),
+              brokerDocsDate: pick(o, ['استلام المكتب للمستندات', 'brokerDocsDate']),
+              bankDocsDate: pick(o, ['استلام المستندات من البنك', 'bankDocsDate']),
+              incoterm: pick(o, ['شرط التسليم', 'incoterm']),
+              paymentMethod: pick(o, ['طريقة الدفع', 'paymentMethod']),
+              guaranteeType: guarantee(pick(o, ['نوع الضمان', 'guaranteeType'])),
+              bankName: pick(o, ['البنك', 'bankName']),
+              guaranteeDate: pick(o, ['تاريخ بدء الضمان', 'تاريخ الضمان', 'guaranteeDate']),
+              guaranteeExpiry: pick(o, ['تاريخ انتهاء الضمان', 'guaranteeExpiry']),
+              guaranteeNo: pick(o, ['رقم الضمان', 'رقم خطاب الضمان', 'guaranteeNo']),
+              taxValue: parseNum(pick(o, ['قيمة الضمان', 'taxValue'])),
+              controlSubDate: dmyToISO(pick(o, ['تاريخ تقديم الرقابة', 'controlSubDate'])) || pick(o, ['تاريخ تقديم الرقابة', 'controlSubDate']),
+              controlLetterNo: pick(o, ['رقم خطاب الرقابة', 'controlLetterNo']),
+              currency: pick(o, ['العملة', 'currency']),
+              items: hasItem ? [item] : []
+            };
+            serial += 1;
+            const signature = [certNo, year, cert.supplierName, cert.releaseDate, cert.guaranteeNo, cert.taxValue].join('|');
+            const existing = bySignature.get(signature);
+            if (existing) {
+              if (hasItem) existing.items.push(item);
+              return;
+            }
+            bySignature.set(signature, cert);
+            certificates.push(cert);
           });
-          const certificates = [...groups.values()].map(({ cert, items }) => ({
-            ...cert,
-            items,
-            itemName: items[0] ? items[0].itemName : cert.itemName,
-            currency: (items[0] && items[0].currency) || cert.currency || 'USD',
-            materialName: items[0] ? (items[0].materialType || items[0].itemName) : cert.materialName,
-            productType: items[0] ? items[0].productType : cert.productType,
-            hsCode: items[0] ? items[0].hsCode : cert.hsCode,
-            qty: items.reduce((sum, item) => sum + parseNum(item.qty), 0),
-            unitPrice: items[0] ? items[0].unitPrice : cert.unitPrice,
-            usagePct: items[0] ? items[0].usagePct : cert.usagePct,
-            wastePct: items[0] ? items[0].wastePct : cert.wastePct
-          }));
-          await ctx.store.insertMany('inbounds', certificates);
-          toast(`تم استيراد ${certificates.length} شهادة وارد (${records.length} بند)`, 'ok');
+          const records = certificates.map((cert) => {
+            const items = cert.items.filter((item) => item.itemName || item.materialType || item.qty);
+            const first = items[0] || { itemName: '', materialType: '', productType: '', currency: '', qty: 0, unitPrice: 0, usagePct: 0, wastePct: 0 };
+            return {
+              ...cert,
+              items,
+              itemName: first.itemName,
+              materialName: first.materialType || first.itemName,
+              productType: first.productType,
+              hsCode: first.hsCode || cert.hsCode,
+              currency: first.currency || cert.currency || 'USD',
+              qty: items.reduce((sum, item) => sum + parseNum(item.qty), 0),
+              unitPrice: parseNum(first.unitPrice),
+              usagePct: parseNum(first.usagePct),
+              wastePct: parseNum(first.wastePct),
+              invoiceValueForeign: Math.round(items.reduce((sum, item) => sum + (parseNum(item.qty) * parseNum(item.unitPrice)), 0) * 100) / 100
+            };
+          });
+          return { records, dropped };
+        },
+        onImport: async (records) => {
+          await ctx.store.insertMany('inbounds', records);
+          const itemCount = records.reduce((sum, record) => sum + (record.items || []).length, 0);
+          toast(`تم استيراد ${records.length} شهادة وارد (${itemCount} بند)`, 'ok');
           ctx.refresh();
         }
       });
@@ -943,8 +954,12 @@ export default {
         </div>
         <div class="card-head" style="border-top:1px solid var(--line-soft)">
           <h2>سجل شهادات الوارد (مرتبة FIFO)</h2>
-          <span class="hint">${rows.length} شهادة</span>
+          <span class="hint">${rows.length} شهادة${state.year ? ` في سنة ${esc(state.year)} — الإجمالي على كل السنوات ${(data.inbounds || []).length} شهادة` : ` من ${(data.inbounds || []).length}`}</span>
         </div>
+        ${state.year && (data.inbounds || []).length !== rows.length ? `<div class="card-body tight"><div class="notice" style="margin:0 0 8px">
+          ${icon('alert', 16)}<div>عرض سنة ${esc(state.year)} بس. فيه <b>${(data.inbounds || []).length - rows.length}</b> شهادة في سنوات تانية.
+          <button class="btn btn-ghost btn-sm" type="button" id="inb-all-years">اعرض كل السنوات</button></div>
+        </div></div>` : ''}
         <div class="card-body tight" id="inb-table"></div>
       </div>`;
 
@@ -1019,6 +1034,8 @@ export default {
     const q = root.querySelector('#inb-q');
     q.addEventListener('input', debounce(() => { state.q = q.value.trim(); withFocusKept(() => this.render(root, ctx))(); }, 220));
     root.querySelector('#inb-year').addEventListener('change', (e) => { state.year = e.target.value; this.render(root, ctx); });
+    const allYears = root.querySelector('#inb-all-years');
+    if (allYears) allYears.addEventListener('click', () => { state.year = ''; this.render(root, ctx); });
     root.querySelector('#inb-guarantee').addEventListener('change', (e) => { state.guarantee = e.target.value; this.render(root, ctx); });
   }
 };
