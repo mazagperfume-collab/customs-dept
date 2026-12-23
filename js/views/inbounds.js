@@ -269,9 +269,11 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const itemsSeed = Array.isArray(values.items) && values.items.length
         ? values.items.map((row) => ({ ...row }))
         : [{
-            itemName: values.itemName || '',
+            materialType: values.materialName || '',
             productType: values.productType || '',
+            itemName: values.itemName || '',
             hsCode: values.hsCode || '',
+            currency: values.currency || 'USD',
             qty: values.qty || '',
             unitPrice: values.unitPrice || '',
             usagePct: values.usagePct || '',
@@ -283,9 +285,13 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         itemsHost.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr>
             <th>نوع الخامة</th><th>نوع المنتج</th><th>اسم الصنف</th><th>العملة</th><th class="num">الكمية بالطن</th><th class="num">سعر الوحدة بالعملة</th><th class="num">إجمالى قيمة الفاتورة</th><th class="num">نسبة الاستخدام %</th><th class="num">نسبة الهالك %</th><th></th>
           </tr></thead><tbody>${itemsState.map((row, index) => `<tr data-item-row="${index}">
-            <td><input class="input" data-k="itemName" value="${esc(row.itemName || '')}" placeholder="اسم الخامة/الصنف"></td>
+            <td><input class="input" data-k="materialType" value="${esc(row.materialType || '')}" placeholder="اسم الخامة"></td>
             <td><input class="input" data-k="productType" value="${esc(row.productType || '')}" placeholder="نوع المنتج"></td>
+            <td><input class="input" data-k="itemName" value="${esc(row.itemName || '')}" placeholder="اسم الصنف"></td>
+            <td><select class="input" data-k="currency">${CURRENCIES.map((cur) => `<option value="${cur}"${(row.currency || 'USD') === cur ? ' selected' : ''}>${cur}</option>`).join('')}</select></td>
             <td><input class="input num" data-k="qty" inputmode="decimal" value="${esc(row.qty === 0 || row.qty ? String(row.qty) : '')}"></td>
+            <td><input class="input num" data-k="unitPrice" inputmode="decimal" value="${esc(row.unitPrice === 0 || row.unitPrice ? String(row.unitPrice) : '')}"></td>
+            <td class="num">${fmtNum(parseNum(row.qty) * parseNum(row.unitPrice))}</td>
             <td><input class="input num" data-k="usagePct" inputmode="decimal" value="${esc(row.usagePct === 0 || row.usagePct ? String(row.usagePct) : '')}"></td>
             <td><input class="input num" data-k="wastePct" inputmode="decimal" value="${esc(row.wastePct === 0 || row.wastePct ? String(row.wastePct) : '')}"></td>
             <td><button class="btn btn-danger btn-sm" type="button" data-del-row="${index}">حذف</button></td>
@@ -299,22 +305,24 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             const rowEl = input.closest('[data-item-row]');
             const index = Number(rowEl.dataset.itemRow);
             itemsState[index][input.dataset.k] = input.value;
-            if (input.dataset.k === 'qty' || input.dataset.k === 'unitPrice') paintItems();
+            if (input.dataset.k === 'qty' || input.dataset.k === 'unitPrice' || input.dataset.k === 'currency') paintItems();
           });
         });
         itemsHost.querySelectorAll('[data-del-row]').forEach((btn) => btn.addEventListener('click', () => {
           itemsState.splice(Number(btn.dataset.delRow), 1);
-          if (!itemsState.length) itemsState.push({ itemName: '', productType: '', qty: '', usagePct: '', wastePct: '' });
+          if (!itemsState.length) itemsState.push({ materialType: '', productType: '', itemName: '', currency: (itemsState[0] && itemsState[0].currency) || 'USD', qty: '', unitPrice: '', usagePct: '', wastePct: '' });
           paintItems();
         }));
         const totalEl = itemsHost.querySelector('[data-items-total]');
         if (totalEl) {
-          const total = itemsState.reduce((sum, row) => sum + parseNum(row.qty), 0);
-          totalEl.textContent = `إجمالي الكميات: ${total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} طن — ${itemsState.length} بند`;
+          const totalQty = itemsState.reduce((sum, row) => sum + parseNum(row.qty), 0);
+          const totalVal = itemsState.reduce((sum, row) => sum + (parseNum(row.qty) * parseNum(row.unitPrice)), 0);
+          const cur = (itemsState[0] && String(itemsState[0].currency || '').trim()) || 'USD';
+          totalEl.textContent = `إجمالي الكمية: ${fmtNum(totalQty)} طن — إجمالي الشهادة: ${fmtNum(totalVal)} ${cur} — ${itemsState.length} بند`;
         }
         const add = itemsHost.querySelector('[data-add-row]');
         if (add) add.addEventListener('click', () => {
-          itemsState.push({ itemName: '', productType: '', qty: '', usagePct: '', wastePct: '' });
+          itemsState.push({ materialType: '', productType: '', itemName: '', currency: (itemsState[0] && itemsState[0].currency) || 'USD', qty: '', unitPrice: '', usagePct: '', wastePct: '' });
           paintItems();
         });
       };
@@ -617,7 +625,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         invoiceValueForeign: cleanItems.length && itemsInvoiceTotal > 0 ? Math.round(itemsInvoiceTotal * 100) / 100 : parseNum(cleanVals.invoiceValueForeign),
         currency: cleanItems.length && cleanItems[0].currency ? cleanItems[0].currency : cleanVals.currency,
         itemName: cleanItems[0] ? cleanItems[0].itemName : cleanVals.itemName,
-        materialName: cleanItems[0] ? cleanItems[0].itemName : cleanVals.materialName,
+        materialName: cleanItems[0] ? (cleanItems[0].materialType || cleanItems[0].itemName) : cleanVals.materialName,
         productType: cleanItems[0] ? cleanItems[0].productType : cleanVals.productType,
         qty: cleanItems.length ? cleanItems.reduce((sum, row) => sum + parseNum(row.qty), 0) : parseNum(cleanVals.qty),
         usagePct: cleanItems[0] ? parseNum(cleanItems[0].usagePct) : parseNum(cleanVals.usagePct),
@@ -629,7 +637,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
         dutyManual, vatManual, atpManual,
         atpAmount: fees.atp,
         dischargeCostEGP: fees.discharge,
-        dischargeCurrency: vals.currency || '',
+        dischargeCurrency: itemsCurrencyNow(),
         dischargeRate: parseNum(vals.exchangeRate),
         amanahManual,
         year: parseNum(vals.year) || vals.year,
