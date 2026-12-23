@@ -213,8 +213,8 @@ export function inboundFields(data = {}) {
     { name: 'taxValue', label: 'قيمة الضمان (ج.م)', type: 'number', required: true, step: '0.01' },
     { name: 'controlSubDate', label: 'تاريخ تقديم الرقابة', type: 'date' },
     { name: 'controlLetterNo', label: 'رقم خطاب الرقابة' },
-    { name: 'usagePct', label: 'نسبة الاستخدام (%)', type: 'number', step: '0.01', help: 'نسبة الخامة المستهلكة من وزن الصادر.' },
-    { name: 'wastePct', label: 'نسبة الهالك (%)', type: 'number', step: '0.01' },
+    { type: 'note', label: 'بنود الشهادة (الخامات) والنسب', help: 'كل بند في الشهادة ليه نسبته: نسبة الاستخدام ونسبة الهالك. لو الشهادة فيها صنفين، ضيف سطرين.' },
+    { name: 'itemsEditor', type: 'custom', render: () => '<div id="inb-items"></div>' },
     { name: 'guaranteeGapView', label: 'الفرق بين قيمة الضمان ورسوم الأمانة (ج.م)', type: 'number', readonly: true, help: '= قيمة الضمان − قيمة رسوم الأمانة. لو الأمانة أكبر من الضمان بيظهر بالسالب.' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
   ];
@@ -262,6 +262,50 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const input = modal.root.querySelector('#f_acid');
       autofill = bindAcidAutofill(modal.root, autofillFields, values.acidAutofill, values.acidAutofillManual);
       fxRef = bindCertificateRate(modal.root, values);
+      // محرر بنود الشهادة (كل بند ليه نسبة استخدام ونسبة هالك)
+      const itemsHost = modal.root.querySelector('#inb-items');
+      const itemsSeed = Array.isArray(values.items) && values.items.length
+        ? values.items.map((row) => ({ ...row }))
+        : [{
+            itemName: values.itemName || '',
+            productType: values.productType || '',
+            qty: values.qty || '',
+            usagePct: values.usagePct || '',
+            wastePct: values.wastePct || ''
+          }];
+      let itemsState = itemsSeed;
+      const paintItems = () => {
+        if (!itemsHost) return;
+        itemsHost.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr>
+            <th>اسم الصنف</th><th>نوع المنتج</th><th class="num">الكمية (طن)</th><th class="num">نسبة الاستخدام %</th><th class="num">نسبة الهالك %</th><th></th>
+          </tr></thead><tbody>${itemsState.map((row, index) => `<tr data-item-row="${index}">
+            <td><input class="input" data-k="itemName" value="${esc(row.itemName || '')}" placeholder="اسم الخامة/الصنف"></td>
+            <td><input class="input" data-k="productType" value="${esc(row.productType || '')}" placeholder="نوع المنتج"></td>
+            <td><input class="input num" data-k="qty" inputmode="decimal" value="${esc(row.qty === 0 || row.qty ? String(row.qty) : '')}"></td>
+            <td><input class="input num" data-k="usagePct" inputmode="decimal" value="${esc(row.usagePct === 0 || row.usagePct ? String(row.usagePct) : '')}"></td>
+            <td><input class="input num" data-k="wastePct" inputmode="decimal" value="${esc(row.wastePct === 0 || row.wastePct ? String(row.wastePct) : '')}"></td>
+            <td><button class="btn btn-danger btn-sm" type="button" data-del-row="${index}">حذف</button></td>
+          </tr>`).join('')}</tbody></table></div>
+          <button class="btn btn-ghost btn-sm" type="button" data-add-row style="margin-top:8px">+ إضافة بند</button>`;
+        itemsHost.querySelectorAll('[data-k]').forEach((input) => {
+          input.addEventListener('input', () => {
+            const rowEl = input.closest('[data-item-row]');
+            const index = Number(rowEl.dataset.itemRow);
+            itemsState[index][input.dataset.k] = input.value;
+          });
+        });
+        itemsHost.querySelectorAll('[data-del-row]').forEach((btn) => btn.addEventListener('click', () => {
+          itemsState.splice(Number(btn.dataset.delRow), 1);
+          if (!itemsState.length) itemsState.push({ itemName: '', productType: '', qty: '', usagePct: '', wastePct: '' });
+          paintItems();
+        }));
+        const add = itemsHost.querySelector('[data-add-row]');
+        if (add) add.addEventListener('click', () => {
+          itemsState.push({ itemName: '', productType: '', qty: '', usagePct: '', wastePct: '' });
+          paintItems();
+        });
+      };
+      paintItems();
       const feePanel = document.createElement('div');
       feePanel.id = 'inb-fees';
       feePanel.className = 'notice inb-fees';
@@ -536,10 +580,26 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const hsBand = hsDigits
         ? (data.hs || []).find((h) => hsCodeDigits(h.num) === hsDigits || hsCodeDigits(h.code) === hsDigits) || null
         : null;
+      const cleanItems = itemsState
+        .map((row) => ({
+          itemName: String(row.itemName || '').trim(),
+          productType: String(row.productType || '').trim(),
+          qty: parseNum(row.qty),
+          usagePct: parseNum(row.usagePct),
+          wastePct: parseNum(row.wastePct)
+        }))
+        .filter((row) => row.itemName || row.qty);
       // خانات العرض المحسوبة (…View) مش بتتحفظ في السجل.
       const cleanVals = Object.fromEntries(Object.entries(vals).filter(([key]) => !key.endsWith('View')));
       const payload = {
         ...cleanVals,
+        items: cleanItems,
+        itemName: cleanItems[0] ? cleanItems[0].itemName : cleanVals.itemName,
+        materialName: cleanItems[0] ? cleanItems[0].itemName : cleanVals.materialName,
+        productType: cleanItems[0] ? cleanItems[0].productType : cleanVals.productType,
+        qty: cleanItems.length ? cleanItems.reduce((sum, row) => sum + parseNum(row.qty), 0) : parseNum(cleanVals.qty),
+        usagePct: cleanItems[0] ? parseNum(cleanItems[0].usagePct) : parseNum(cleanVals.usagePct),
+        wastePct: cleanItems[0] ? parseNum(cleanItems[0].wastePct) : parseNum(cleanVals.wastePct),
         hsCode: hsDigits ? formatHsCode(hsDigits) : String(vals.hsCode || '').trim(),
         hsId: hsBand ? hsBand.id : '',
         dumpAmount: fees.dump,
@@ -935,8 +995,7 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>الفرق بين قيمة الضمان ورسوم الأمانة</dt><dd>${fmtEGP(parseNum(inb.taxValue) - fees.amanah)}</dd></div>
             <div><dt>تاريخ تقديم الرقابة</dt><dd>${esc(fmtDate(inb.controlSubDate))}</dd></div>
             <div><dt>رقم خطاب الرقابة</dt><dd>${esc(inb.controlLetterNo || '—')}</dd></div>
-            <div><dt>نسبة الاستخدام</dt><dd>${parseNum(inb.usagePct) ? `${fmtNum(inb.usagePct)}%` : '—'}</dd></div>
-            <div><dt>نسبة الهالك</dt><dd>${parseNum(inb.wastePct) ? `${fmtNum(inb.wastePct)}%` : '—'}</dd></div>
+            <div><dt>عدد بنود الشهادة</dt><dd>${(Array.isArray(inb.items) ? inb.items.length : 0) || '—'}</dd></div>
             <div><dt>المسترد من الضمان</dt><dd>${fmtEGP(s.exportedGuaranteeValue)}</dd></div>
             <div><dt>نهاية مهلة التسوية</dt><dd>${esc(fmtDate(s.settlementDue))}</dd></div>
           </dl>
@@ -995,6 +1054,24 @@ export function renderInboundDetail(root, ctx, id) {
         })}
       </div>
     </div>
+
+    ${(Array.isArray(inb.items) && inb.items.length) ? `<div class="card">
+      <div class="card-head"><h2>بنود الشهادة ونسب الاستخدام</h2><span class="hint">${inb.items.length} بند</span></div>
+      <div class="card-body tight">
+        ${dataTable({
+          columns: [
+            { label: 'اسم الصنف', render: (r) => esc(r.itemName || '—') },
+            { label: 'نوع المنتج', render: (r) => esc(r.productType || '—') },
+            { label: 'الكمية (طن)', align: 'end', render: (r) => fmtQty(r.qty) },
+            { label: 'نسبة الاستخدام', align: 'end', render: (r) => (parseNum(r.usagePct) ? `${fmtNum(r.usagePct)}%` : pill('مش مسجلة', 'danger')) },
+            { label: 'نسبة الهالك', align: 'end', render: (r) => (r.wastePct === 0 || parseNum(r.wastePct) ? `${fmtNum(r.wastePct)}%` : '—') }
+          ],
+          rows: inb.items,
+          rowKey: 'itemName',
+          empty: 'مفيش بنود'
+        })}
+      </div>
+    </div>` : ''}
 
     <div class="card">
       <div class="card-head"><h2>مستندات الشهادة</h2><span class="hint">${(inb.docs || []).length} مستند</span></div>

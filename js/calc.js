@@ -167,7 +167,17 @@ export function computeItemsFIFO(items, ctx) {
       const isLast = idx === ranked.length - 1;
       if (remainingExport <= EPS && !isLast) continue;
 
-      const pct = Number(bom.consumptionPct);
+      // نسبة البند في شهادة الوارد (لو مسجلة) هي الأساس، وإلا نسبة معادلة التصنيع.
+      const inbRatio = matched.reduce((found, inb) => {
+        if (found) return found;
+        const rows = Array.isArray(inb.items) ? inb.items : [];
+        return rows.find((row) => parseNum(row.usagePct) > 0 && (
+          (item.productType && row.productType && normalizeMaterialKey(row.productType) === normalizeMaterialKey(item.productType)) ||
+          (prodName && row.itemName && normalizeMaterialKey(row.itemName) === normalizeMaterialKey(prodName)) ||
+          (inb.materialName && row.itemName && normalizeMaterialKey(row.itemName) === normalizeMaterialKey(inb.materialName))
+        )) || null;
+      }, null);
+      const pct = inbRatio ? parseNum(inbRatio.usagePct) : Number(bom.consumptionPct);
       const hasPct = Number.isFinite(pct) && pct > 0;
       const perUnitTotal = hasPct ? pct / 100 : parseNum(bom.totalQtyPerUnit || (parseNum(bom.netQty) * (1 + parseNum(bom.wastePct) / 100)));
       const perUnitNet = hasPct ? perUnitTotal : parseNum(bom.netQty);
@@ -205,6 +215,7 @@ export function computeItemsFIFO(items, ctx) {
           materialName: inb.materialName,
           bomMaterialName: bom.materialName,
           consumptionPct: hasPct ? pct : 0,
+          ratioSource: inbRatio ? 'inbound' : 'bom',
           netUsed: round6(requiredNet * ratio),
           wasteUsed: round6(requiredWaste * ratio),
           totalUsed: takeQty,

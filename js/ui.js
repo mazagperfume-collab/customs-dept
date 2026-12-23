@@ -264,6 +264,9 @@ function control(field, value) {
   if (field.type === 'checkbox') {
     return `<label class="check-row"><input type="checkbox" ${common} ${v ? 'checked' : ''}> ${esc(field.checkboxLabel || field.label)}</label>`;
   }
+  if (field.type === 'custom' && typeof field.render === 'function') {
+    return field.render(v, field);
+  }
   if (isMoneyField(field)) {
     return `<input class="input num" type="text" inputmode="decimal" dir="ltr" autocomplete="off" ${common} data-money value="${esc(moneyText(v))}" ${field.readonly ? 'readonly' : ''} placeholder="${esc(field.placeholder || '')}">`;
   }
