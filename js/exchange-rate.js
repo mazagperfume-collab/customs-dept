@@ -91,7 +91,7 @@ export function bindCertificateRate(root, record) {
       if (!root.isConnected || n !== request || currencyValue() !== chosen) return;
       offer = entry;
       info.textContent = `مرجعي (Frankfurter): ${entry.rate} ج.م لكل ١ ${chosen}، بتاريخ ${entry.date}${entry.cached ? ' (نسخة محفوظة)' : ''}. مش السعر الرسمي للجمارك.`;
-      if (!existing && !manual && !field.value) apply();
+      if (!existing && !manual && !field.value && document.activeElement !== field) apply();
       else use.hidden = field.value !== '' && Number(field.value) === entry.rate;
     }).catch(() => {
       if (!root.isConnected || n !== request) return;
