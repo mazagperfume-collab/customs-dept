@@ -289,7 +289,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       itemsStateRef = itemsState;
       const paintItems = () => {
         if (!itemsHost) return;
-        itemsHost.innerHTML = `<div class="table-wrap"><table class="data inb-items-table"><thead><tr>
+        itemsHost.innerHTML = `<div class="table-wrap"><table class="data inb-items-table"><colgroup><col style="width:13%"><col style="width:14%"><col style="width:14%"><col style="width:9%"><col style="width:10%"><col style="width:11%"><col style="width:11%"><col style="width:9%"><col style="width:9%"><col style="width:6%"></colgroup><thead><tr>
             <th>نوع الخامة</th><th>نوع المنتج</th><th>اسم الصنف</th><th>العملة</th><th class="num">الكمية بالطن</th><th class="num">سعر الوحدة بالعملة</th><th class="num">إجمالى قيمة الفاتورة</th><th class="num">نسبة الاستخدام %</th><th class="num">نسبة الهالك %</th><th></th>
           </tr></thead><tbody>${itemsState.map((row, index) => `<tr data-item-row="${index}">
             <td><input class="input" data-k="materialType" value="${esc(row.materialType || '')}" placeholder="اسم الخامة"></td>

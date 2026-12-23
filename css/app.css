@@ -645,7 +645,7 @@ input[data-money] { direction: ltr; text-align: right; font-variant-numeric: tab
 .work-year select { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line-soft, #e2e8f0); font-size: 13px; }
 
 /* جدول بنود الشهادة — مضغوط علشان الأعمدة كلها تبان */
-.inb-items-table { font-size: 12px; }
+.inb-items-table { font-size: 12px; table-layout: fixed; width: 100%; }
 .inb-items-table th, .inb-items-table td { padding: 4px 5px; }
 .inb-items-table th { white-space: normal; line-height: 1.25; font-size: 11px; vertical-align: bottom; }
 .inb-items-table td { white-space: nowrap; }
