@@ -2,8 +2,10 @@
  * تخزين ملفات المستندات في IndexedDB (مساحة أكبر بكتير من localStorage).
  * سجل الشهادة بيحفظ الميتاداتا بس: id، الاسم، النوع، الحجم، تاريخ الإضافة، وsha بعد المزامنة.
  */
-/** أقصى حجم للملف الواحد: 10 ميجابايت (التخزين في IndexedDB على الجهاز). */
-export const MAX_DOC_BYTES = 10 * 1024 * 1024;
+/** أقصى حجم للملف الواحد: 20 ميجابايت (التخزين في IndexedDB على الجهاز). */
+export const MAX_DOC_BYTES = 20 * 1024 * 1024;
+/** سقف مساحة المستندات على الجهاز: 100 ميجابايت. */
+export const TOTAL_DOC_BYTES = 100 * 1024 * 1024;
 
 const DB_NAME = 'customs-dept-docs';
 const DB_VERSION = 1;
@@ -62,6 +64,28 @@ export async function getDocRecord(id) {
 export async function deleteDocFile(id) {
   if (!id) return;
   try { await tx('readwrite', (store) => ({ __request: store.delete(id) })); } catch (err) { /* تم */ }
+}
+
+/** مجموع أحجام المستندات المحفوظة على الجهاز. */
+export async function docsTotalBytes() {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve) => {
+      const transaction = db.transaction(STORE, 'readonly');
+      const request = transaction.objectStore(STORE).openCursor();
+      let total = 0;
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { resolve(total); return; }
+        const value = cursor.value;
+        total += (value && value.blob && value.blob.size) || 0;
+        cursor.continue();
+      };
+      request.onerror = () => resolve(total);
+    });
+  } catch (err) {
+    return 0;
+  }
 }
 
 export async function docsStorageInfo() {

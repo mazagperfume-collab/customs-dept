@@ -3,7 +3,8 @@
  */
 import { bulkDeletePlan } from './bulk-delete.js';
 import { fmtDate, fmtNum, parseNum } from './calc.js';
-import { MAX_DOC_BYTES, saveDocFile, deleteDocFile, resolveDocBlob, migrateLegacyDoc, docsStorageInfo } from './docs-store.js';
+import { MAX_DOC_BYTES, TOTAL_DOC_BYTES, saveDocFile, deleteDocFile, resolveDocBlob, migrateLegacyDoc, docsStorageInfo, docsTotalBytes } from './docs-store.js';
+export { MAX_DOC_BYTES, TOTAL_DOC_BYTES };
 
 /* ------------------------------- نصوص آمنة ------------------------------- */
 
@@ -695,7 +696,7 @@ export function readJSONFile(file) {
 
 /* ------------------------------ مستندات السجل ----------------------------- */
 
-export { MAX_DOC_BYTES };
+
 
 /** يفتح مستندًا محفوظًا (ملف داخلي أو رابط خارجي). */
 export async function openDoc(doc) {
@@ -862,7 +863,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     enterSubmit: '#doc-add-link',
     body: `
       <div class="notice" style="margin-bottom:12px">${icon('alert')}
-        <div>الملفات بتتحفظ على الجهاز في مساحة تخزين كبيرة (حتى 10 ميجابايت للملف)، وصور الموبايل الكبيرة بتتصغّر أوتوماتيك. الملفات الكبيرة قوي ارفعها على Google Drive وأضف الرابط.</div>
+        <div>الملفات بتتحفظ على الجهاز (حتى 20 ميجابايت للملف، و100 ميجابايت إجمالي للمستندات)، وصور الموبايل الكبيرة بتتصغّر أوتوماتيك. اللي أكبر من كده ارفعه على Google Drive وأضف الرابط.</div>
         <div class="small muted" id="doc-space" style="margin-top:4px"></div>
       </div>
       <div id="doc-all" class="row" style="display:none;gap:8px;margin-bottom:10px">
@@ -902,10 +903,21 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
   const refreshSpace = async () => {
     const box = modal.root.querySelector('#doc-space');
     if (!box) return;
-    const info = await docsStorageInfo();
-    const used = list.reduce((sum, d) => sum + (Number(d.size) || 0), 0);
+    const total = await docsTotalBytes();
     const fmtMb = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} ميجا`;
-    box.textContent = `المستندات هنا: ${fmtMb(used)}${info && info.quota ? ` — مساحة الجهاز المتاحة للتطبيق: ${fmtMb(info.quota)}` : ''}`;
+    const pct = Math.round((total / TOTAL_DOC_BYTES) * 100);
+    box.textContent = `المستندات على الجهاز: ${fmtMb(total)} من ${fmtMb(TOTAL_DOC_BYTES)} (${pct}%)`;
+    box.style.color = pct >= 80 ? '#b45309' : '';
+  };
+
+  const ensureRoom = async (bytes) => {
+    const total = await docsTotalBytes();
+    if (total + bytes > TOTAL_DOC_BYTES) {
+      const fmtMb = (value) => `${(value / (1024 * 1024)).toFixed(1)} ميجا`;
+      showError(`مساحة المستندات امتلت: مستخدم ${fmtMb(total)} من ${fmtMb(TOTAL_DOC_BYTES)}. امسح مستندات قديمة أو ارفع الملف على Google Drive وأضف رابطه.`);
+      return false;
+    }
+    return true;
   };
 
   const paint = () => {
@@ -952,7 +964,11 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
       if (shrunk) { blob = shrunk.blob; mime = shrunk.mime; }
     }
     if (blob.size > MAX_DOC_BYTES) {
-      showError('الصورة أكبر من 10 ميجا حتى بعد الضغط — جرّب تصورها تاني.');
+      showError('الصورة أكبر من 20 ميجا حتى بعد الضغط — جرّب تصورها تاني.');
+      if (note) note.textContent = '';
+      return;
+    }
+    if (!(await ensureRoom(blob.size))) {
       if (note) note.textContent = '';
       return;
     }
@@ -993,6 +1009,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
         if (shrunk && shrunk.blob) { blob = shrunk.blob; name = shrunk.name; mime = shrunk.mime; }
       }
       if (blob.size > MAX_DOC_BYTES) { rejected.push(file.name); continue; }
+      if (!(await ensureRoom(blob.size))) continue;
       try {
         const meta = await saveDocFile({ name, mime, blob });
         list.push({ ...meta, kind: 'file' });
@@ -1001,7 +1018,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
       }
     }
     if (rejected.length) {
-      showError(`الملفات دي أكبر من 10 ميجا فمش اتضافت: ${rejected.join('، ')}. اضغطها أو ارفعها على Google Drive وأضف الرابط.`);
+      showError(`الملفات دي أكبر من 20 ميجا فمش اتضافت: ${rejected.join('، ')}. اضغطها أو ارفعها على Google Drive وأضف الرابط.`);
     } else {
       errorBox.style.display = 'none';
     }
