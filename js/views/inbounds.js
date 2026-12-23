@@ -20,7 +20,7 @@ import { agreementsSummary, dumpLabel, formatHsCode, hsCodeDigits, hsExempt } fr
 
 import { inboundChanges, SETTLEMENT_FIELDS } from '../inbound-audit.js';
 
-const state = { q: '', year: '', guarantee: '' };
+const state = { q: '', year: '', yearSource: '', guarantee: '' };
 
 /**
  * أعمدة الرسوم في تصدير Excel وقالب الاستيراد — بنفس ترتيب البنود في الشاشة.
@@ -227,7 +227,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   const data = ctx.data;
   const initial = {
     serialNo: nextSerial(data),
-    year: String(new Date().getFullYear()),
+    year: String((data.settings || {}).workYear || new Date().getFullYear()),
     releaseType: values.id ? (values.releaseType || '') : 'سماح مؤقت',
     currency: values.id ? (values.currency || 'USD') : (data.settings.defaultCurrency || 'USD'),
     exchangeRate: values.exchangeRate || '',
@@ -695,6 +695,10 @@ export default {
   },
 
   render(root, ctx) {
+    if (state.yearSource !== String((ctx.data.settings || {}).workYear || new Date().getFullYear())) {
+      state.yearSource = String((ctx.data.settings || {}).workYear || new Date().getFullYear());
+      state.year = state.yearSource;
+    }
     if (ctx.params[0]) {
       renderInboundDetail(root, ctx, ctx.params[0]);
       return;

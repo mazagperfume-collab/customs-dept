@@ -9,7 +9,7 @@ import {
 import { SUBSIDY_STATUS, SHIPMENT_STATUS, COLLECTION_METHODS, CUSTODY_STATUS } from '../schema.js';
 import { icon, esc, pill, dash, dataTable, exportXLSX, printHTML, searchMatch, debounce, letterhead, docFooter } from '../ui.js';
 
-const state = { scope: 'certs', year: '', status: '', q: '' };
+const state = { scope: 'certs', year: '', status: '', q: '', yearSource: '' };
 
 const SCOPES = [
   ['certs', 'الشهادات الجمركية'],
@@ -472,6 +472,10 @@ export default {
   },
 
   render(root, ctx) {
+    if (state.yearSource !== String((ctx.data.settings || {}).workYear || new Date().getFullYear())) {
+      state.yearSource = String((ctx.data.settings || {}).workYear || new Date().getFullYear());
+      state.year = state.yearSource;
+    }
     const data = ctx.data;
     const scope = state.scope;
     const rows = rowsFor(scope, data);

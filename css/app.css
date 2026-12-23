@@ -638,3 +638,8 @@ table.data td .small { line-height: 1.4; }
 
 /* المبالغ: الرقم بيتقري من الشمال لليمين (عشان الإشارة السالبة تبان في أولها) ومتحاذي يمين */
 input[data-money] { direction: ltr; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* سنة العمل في القائمة الجانبية */
+.work-year { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.work-year label { font-size: 12px; color: var(--muted, #64748b); white-space: nowrap; }
+.work-year select { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line-soft, #e2e8f0); font-size: 13px; }

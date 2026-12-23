@@ -14,7 +14,7 @@ import { systemYears } from './inbounds.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { toISODate } from '../store.js';
 
-const state = { q: '', year: '' };
+const state = { q: '', year: '', yearSource: '' };
 
 /**
  * أعمدة قالب استيراد شهادات الصادر — سطر لكل صنف، وأعمدة الشهادة تتكرر في كل سطر.
@@ -401,6 +401,10 @@ export default {
   },
 
   render(root, ctx) {
+    if (state.yearSource !== String((ctx.data.settings || {}).workYear || new Date().getFullYear())) {
+      state.yearSource = String((ctx.data.settings || {}).workYear || new Date().getFullYear());
+      state.year = state.yearSource;
+    }
     if (ctx.params[0]) {
       renderOutboundDetail(root, ctx, ctx.params[0]);
       return;

@@ -5,7 +5,7 @@ import { openStore } from './store.js';
 import { GitHubSync } from './sync.js';
 import { APP } from './schema.js';
 import { setRemoteDocFetcher, requestPersistentStorage } from './docs-store.js';
-import { icon, esc, toast } from './ui.js';
+import { icon, esc, toast, yearOptions } from './ui.js';
 import { needsSetup, openSetupWizard } from './onboarding.js';
 import { certificateCollection, scanCertificate } from './certificate-qr.js';
 import dashboard from './views/dashboard.js';
@@ -184,7 +184,34 @@ function renderShell() {
   const org = store.state.settings.org || APP.defaultOrg || 'لم تُضبط بيانات الشركة';
   document.getElementById('brand-org').textContent = org;
   document.getElementById('storage-note').textContent = `${store.adapter.describe()} — نسخة ${APP.version}`;
+  renderWorkYear();
   renderNav();
+}
+
+/** سنة العمل: بتضبط فلتر السنة الافتراضي في الشاشات والتقارير. */
+export function workYear() {
+  const value = String((store && store.state.settings && store.state.settings.workYear) || '').trim();
+  if (value) return value;
+  return String(new Date().getFullYear());
+}
+
+function renderWorkYear() {
+  const select = document.getElementById('work-year');
+  if (!select || !store) return;
+  const years = new Set(yearOptions([
+    ...(store.state.inbounds || []).map((row) => row.year),
+    ...(store.state.outbounds || []).map((row) => row.year),
+    ...(store.state.subsidyCerts || []).map((row) => row.certYear)
+  ]));
+  const current = String(store.state.settings.workYear || new Date().getFullYear());
+  select.innerHTML = `<option value="">كل السنوات</option>${[...years].sort((a, b) => Number(b) - Number(a)).map((y) => `<option value="${y}" ${String(y) === current ? 'selected' : ''}>${y}</option>`).join('')}`;
+  if (!select.dataset.bound) {
+    select.dataset.bound = '1';
+    select.addEventListener('change', async () => {
+      await store.update('settings', { workYear: select.value });
+      render();
+    });
+  }
 }
 
 function ctx() {

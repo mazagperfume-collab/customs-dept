@@ -23,7 +23,7 @@ const REPORTS = [
   { id: 'boms', label: 'تقرير معادلات التصنيع والهالك' }
 ];
 
-const state = { type: 'master', year: '' };
+const state = { type: 'master', year: '', yearSource: '' };
 
 function yearOf(dateStr) {
   return dateStr ? String(dateStr).slice(0, 4) : '';
@@ -607,6 +607,10 @@ export default {
   },
 
   render(root, ctx) {
+    if (state.yearSource !== String((ctx.data.settings || {}).workYear || new Date().getFullYear())) {
+      state.yearSource = String((ctx.data.settings || {}).workYear || new Date().getFullYear());
+      state.year = state.yearSource;
+    }
     const data = ctx.data;
     const years = [...new Set([
       ...(data.inbounds || []).map((i) => String(i.year)),
