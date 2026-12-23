@@ -213,6 +213,8 @@ export function inboundFields(data = {}) {
     { name: 'taxValue', label: 'قيمة الضمان (ج.م)', type: 'number', required: true, step: '0.01' },
     { name: 'controlSubDate', label: 'تاريخ تقديم الرقابة', type: 'date' },
     { name: 'controlLetterNo', label: 'رقم خطاب الرقابة' },
+    { name: 'itemsQtyView', label: 'إجمالي الكمية (طن)', readonly: true, whenItems: true },
+    { name: 'itemsValueView', label: 'إجمالي الشهادة بالعملة', readonly: true, whenItems: true },
     { type: 'note', label: 'بنود الشهادة (الخامات) والنسب', help: 'كل بند في الشهادة ليه نسبته: نسبة الاستخدام ونسبة الهالك. لو الشهادة فيها صنفين، ضيف سطرين.' },
     { name: 'itemsEditor', type: 'custom', render: () => '<div id="inb-items"></div>' },
     { name: 'guaranteeGapView', label: 'الفرق بين قيمة الضمان ورسوم الأمانة (ج.م)', type: 'number', readonly: true, help: '= قيمة الضمان − قيمة رسوم الأمانة. لو الأمانة أكبر من الضمان بيظهر بالسالب.' },
@@ -250,9 +252,15 @@ export function openInboundForm(ctx, values = {}, options = {}) {
   let atpManual = Boolean(values.atpManual);
   const rates = { duty: parseNum(values.dutyRate), vat: parseNum(values.vatRate), atp: 1 };
   const autofillFields = Object.keys(inboundFromShipment({}));
+  const legacySingleItem = Boolean(values.id) && !(Array.isArray(values.items) && values.items.length);
+  const fields = inboundFields(data);
   return formModal({
     title: values.id ? `تعديل شهادة الوارد ${values.certNo || ''}` : 'تسجيل شهادة وارد جديدة (إفراج سماح مؤقت)',
-    fields: withLegacyOffice([{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields(data).map((field) => ({ ...field,
+    fields: withLegacyOffice([{ name:'acid', label:'رقم ACID', readonly: Boolean(values.id || values.shipmentId), help: values.shipmentId && !values.id ? 'الرقم من الشحنة الحالية.' : values.id ? 'لتغيير الرقم أو فك الربط، استخدم قسم الشحنة المرتبطة.' : 'اختياري. إذا كتبته، يتم تحديد الشحنة بنفس الرقم قبل الحفظ.' }, ...inboundFields(data)
+      // حقول الصنف الواحد بتتخفي لما الشهادة بتبقى ببنود (عشان ما تبقاش مكررة)
+      .filter((field) => (legacySingleItem || !['materialName', 'productType', 'itemName', 'currency', 'qty', 'unitPrice', 'invoiceValueForeign'].includes(field.name)))
+      .filter((field) => !field.whenItems || !legacySingleItem)
+      .map((field) => ({ ...field,
       ...(Array.isArray(field.options) && field.options.length && typeof field.options[0] === 'string' && values[field.name] && !field.options.includes(values[field.name]) ? { options: [values[field.name], ...field.options] } : {}),
       required: field.required && (!values.id || (values[field.name] !== '' && values[field.name] != null))
     }))], values),
@@ -305,6 +313,12 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           if (!itemsState.length) itemsState.push({ itemName: '', productType: '', qty: '', usagePct: '', wastePct: '' });
           paintItems();
         }));
+        const qtyView = modal.root.querySelector('#f_itemsQtyView');
+        const valueView = modal.root.querySelector('#f_itemsValueView');
+        const sumQty = itemsState.reduce((sum, row) => sum + parseNum(row.qty), 0);
+        const sumValue = itemsState.reduce((sum, row) => sum + (parseNum(row.qty) * parseNum(row.unitPrice)), 0);
+        if (qtyView) qtyView.value = sumQty.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (valueView) valueView.value = sumValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const totalEl = itemsHost.querySelector('[data-items-total]');
         if (totalEl) {
           const total = itemsState.reduce((sum, row) => sum + parseNum(row.qty), 0);
