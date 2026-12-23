@@ -636,5 +636,5 @@ table.data td .small { line-height: 1.4; }
 .setup-option b { display: block; font-size: 13px; color: var(--ink); }
 .setup-option small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.6; margin-top: 2px; }
 
-/* المبالغ: عرض من الشمال لليمين عشان الإشارة السالبة تبان في أولها */
-input[data-money] { direction: ltr; text-align: left; font-variant-numeric: tabular-nums; }
+/* المبالغ: الرقم بيتقري من الشمال لليمين (عشان الإشارة السالبة تبان في أولها) ومتحاذي يمين */
+input[data-money] { direction: ltr; text-align: right; font-variant-numeric: tabular-nums; }
