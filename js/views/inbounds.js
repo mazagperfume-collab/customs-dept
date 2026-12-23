@@ -13,7 +13,7 @@ import {
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
-import { getDocRecord } from '../docs-store.js';
+import { getDocRecord, SYNC_DOC_BYTES } from '../docs-store.js';
 import { bindCertificateRate } from '../exchange-rate.js';
 import { acidNumber, chooseCertificateShipment, clearShipmentLink, findAcidShipments, shipmentLinkCard } from './shipment-links.js';
 import { agreementsSummary, dumpLabel, formatHsCode, hsCodeDigits, hsExempt } from './hs.js';
@@ -811,7 +811,7 @@ export function openInboundDocs(ctx, row) {
       ctx.refresh();
       // رفع المستندات للمستودع الخاص في الخلفية (ملف مستقل لكل مستند)
       if (ctx.sync && ctx.sync.configured) {
-        list.filter((doc) => doc.kind !== 'link').forEach((doc) => ctx.sync.queueDocUpload(row.id, doc));
+        list.filter((doc) => doc.kind !== 'link' && (!doc.size || doc.size <= SYNC_DOC_BYTES)).forEach((doc) => ctx.sync.queueDocUpload(row.id, doc));
         ctx.sync.pushDocs(
           async (docId) => { const rec = await getDocRecord(docId); return rec ? rec.blob : null; },
           async (item, sha) => {

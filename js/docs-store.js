@@ -2,10 +2,12 @@
  * تخزين ملفات المستندات في IndexedDB (مساحة أكبر بكتير من localStorage).
  * سجل الشهادة بيحفظ الميتاداتا بس: id، الاسم، النوع، الحجم، تاريخ الإضافة، وsha بعد المزامنة.
  */
-/** أقصى حجم للملف الواحد: 25 ميجابايت (التخزين في IndexedDB على الجهاز). */
-export const MAX_DOC_BYTES = 25 * 1024 * 1024;
-/** سقف مساحة المستندات على الجهاز: 100 ميجابايت. */
-export const TOTAL_DOC_BYTES = 100 * 1024 * 1024;
+/** أقصى حجم للملف الواحد: 100 ميجابايت (نفس حد GitHub للملف الواحد). */
+export const MAX_DOC_BYTES = 100 * 1024 * 1024;
+/** سقف مساحة المستندات على الجهاز: 1 جيجابايت. */
+export const TOTAL_DOC_BYTES = 1024 * 1024 * 1024;
+/** أقصى حجم بيتراح للمزامنة أوتوماتيك (الملفات الأكبر بتفضل على الجهاز). */
+export const SYNC_DOC_BYTES = 25 * 1024 * 1024;
 
 const DB_NAME = 'customs-dept-docs';
 const DB_VERSION = 1;
@@ -86,6 +88,18 @@ export async function docsTotalBytes() {
   } catch (err) {
     return 0;
   }
+}
+
+/** يطلب من المتصفح إنه ما يمسحش بيانات التطبيق لما المساحة تقل. */
+export async function requestPersistentStorage() {
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      const granted = await navigator.storage.persisted ? await navigator.storage.persisted() : false;
+      if (granted) return true;
+      return await navigator.storage.persist();
+    }
+  } catch (err) { /* غير متاح */ }
+  return false;
 }
 
 export async function docsStorageInfo() {

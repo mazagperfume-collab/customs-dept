@@ -3,8 +3,8 @@
  */
 import { bulkDeletePlan } from './bulk-delete.js';
 import { fmtDate, fmtNum, parseNum } from './calc.js';
-import { MAX_DOC_BYTES, TOTAL_DOC_BYTES, saveDocFile, deleteDocFile, resolveDocBlob, migrateLegacyDoc, docsStorageInfo, docsTotalBytes } from './docs-store.js';
-export { MAX_DOC_BYTES, TOTAL_DOC_BYTES };
+import { MAX_DOC_BYTES, TOTAL_DOC_BYTES, SYNC_DOC_BYTES, saveDocFile, deleteDocFile, resolveDocBlob, migrateLegacyDoc, docsStorageInfo, docsTotalBytes, requestPersistentStorage } from './docs-store.js';
+export { MAX_DOC_BYTES, TOTAL_DOC_BYTES, SYNC_DOC_BYTES };
 
 /* ------------------------------- نصوص آمنة ------------------------------- */
 
@@ -863,7 +863,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     enterSubmit: '#doc-add-link',
     body: `
       <div class="notice" style="margin-bottom:12px">${icon('alert')}
-        <div>الملفات بتتحفظ جوه التطبيق على الجهاز: حتى 25 ميجابايت للملف، و100 ميجابايت إجمالي للمستندات. صور الموبايل الكبيرة بتتصغّر أوتوماتيك قبل الحفظ.</div>
+        <div>الملفات بتتحفظ جوه التطبيق على الجهاز: حتى 100 ميجابايت للملف، وحتى 1 جيجابايت إجمالي للمستندات. صور الموبايل الكبيرة بتتصغّر أوتوماتيك قبل الحفظ.</div>
         <div class="small muted" id="doc-space" style="margin-top:4px"></div>
       </div>
       <div id="doc-all" class="row" style="display:none;gap:8px;margin-bottom:10px">
@@ -906,15 +906,21 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
     const total = await docsTotalBytes();
     const fmtMb = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} ميجا`;
     const pct = Math.round((total / TOTAL_DOC_BYTES) * 100);
-    box.textContent = `المستندات على الجهاز: ${fmtMb(total)} من ${fmtMb(TOTAL_DOC_BYTES)} (${pct}%)`;
-    box.style.color = pct >= 80 ? '#b45309' : '';
+    const warn = pct >= 95 ? ' — المساحة شبه خلصت، امسح مستندات قديمة' : pct >= 80 ? ' — قربت من الحد' : '';
+    box.textContent = `المستندات على الجهاز: ${fmtMb(total)} من ${fmtMb(TOTAL_DOC_BYTES)} (${pct}%)${warn}`;
+    box.style.color = pct >= 95 ? '#b91c1c' : pct >= 80 ? '#b45309' : '';
   };
 
   const ensureRoom = async (bytes) => {
     const total = await docsTotalBytes();
+    const fmtMb = (value) => `${(value / (1024 * 1024)).toFixed(1)} ميجا`;
     if (total + bytes > TOTAL_DOC_BYTES) {
-      const fmtMb = (value) => `${(value / (1024 * 1024)).toFixed(1)} ميجا`;
-      showError(`مساحة المستندات امتلت: مستخدم ${fmtMb(total)} من ${fmtMb(TOTAL_DOC_BYTES)}. امسح مستندات مش محتاجها من الشهادات القديمة، أو اضغط الملف قبل رفعه.`);
+      showError(`مساحة المستندات في التطبيق امتلت: مستخدم ${fmtMb(total)} من ${fmtMb(TOTAL_DOC_BYTES)}. امسح مستندات مش محتاجها من الشهادات القديمة.`);
+      return false;
+    }
+    const info = await docsStorageInfo();
+    if (info && info.quota && info.usage !== undefined && info.quota - info.usage < bytes) {
+      showError(`مساحة الجهاز مش كافية: المتاح للمتصفح ${fmtMb(Math.max(0, info.quota - info.usage))} والملف ${fmtMb(bytes)}. فضّي مساحة على الموبايل الأول.`);
       return false;
     }
     return true;
@@ -926,6 +932,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
           <div class="row between" style="border-bottom:1px dashed var(--line-soft);padding:6px 0">
             <span>${d.kind === 'link' ? '🔗' : '📄'} ${esc(d.name || 'مستند')}
               ${d.kind === 'file' && (d.size || d.dataUrl) ? `<span class="small muted">(${d.size ? `${(d.size / (1024 * 1024)).toFixed(2)} ميجا` : `${Math.round((d.dataUrl.length * 0.75) / 1024)} ك.ب`})</span>` : ''}
+              ${d.kind === 'file' && d.size > SYNC_DOC_BYTES ? '<span class="small muted">— محلي فقط (أكبر من حد المزامنة)</span>' : ''}
             </span>
             <span class="row" style="gap:6px">
               <button class="btn btn-ghost btn-sm" data-open="${i}">فتح</button>
@@ -964,7 +971,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
       if (shrunk) { blob = shrunk.blob; mime = shrunk.mime; }
     }
     if (blob.size > MAX_DOC_BYTES) {
-      showError('الصورة أكبر من 25 ميجا حتى بعد الضغط — جرّب تصورها تاني.');
+      showError('الصورة أكبر من 100 ميجا حتى بعد الضغط — جرّب تصورها تاني.');
       if (note) note.textContent = '';
       return;
     }
@@ -1018,7 +1025,7 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
       }
     }
     if (rejected.length) {
-      showError(`الملفات دي أكبر من الحد (25 ميجا للملف) فمش اتضافت: ${rejected.join('، ')}. اضغطها أو قسّمها على أكتر من ملف.`);
+      showError(`الملفات دي أكبر من الحد (100 ميجا للملف) فمش اتضافت: ${rejected.join('، ')}. قسّمها على أكتر من ملف أو اضغطها.`);
     } else {
       errorBox.style.display = 'none';
     }
