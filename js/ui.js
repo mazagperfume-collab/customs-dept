@@ -881,8 +881,11 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
       </div>
       <div class="row" style="margin-top:10px">
         <button class="btn btn-ghost btn-sm" id="doc-add-link" type="button">${icon('link', 16)} إضافة الرابط</button>
-        <label class="btn btn-ghost btn-sm" for="doc-file">${icon('upload', 16)} إضافة ملف صغير</label>
+        <label class="btn btn-ghost btn-sm" for="doc-file">${icon('upload', 16)} إضافة ملفات</label>
         <input id="doc-file" type="file" multiple hidden>
+        <label class="btn btn-soft btn-sm" for="doc-camera">📷 تصوير بالكاميرا</label>
+        <input id="doc-camera" type="file" accept="image/*" capture="environment" hidden>
+        <span class="small muted" id="doc-cam-note"></span>
       </div>
       <div id="doc-error" class="notice warn" style="display:none;margin-top:10px"></div>`,
     footer: `<button class="btn btn-primary" data-save>حفظ المستندات</button>
@@ -935,6 +938,37 @@ export function openDocsManager({ title = 'مستندات السجل', docs = []
 
   modal.root.querySelector('#doc-dl-all').addEventListener('click', () => downloadDocs(list));
   modal.root.querySelector('#doc-print-all').addEventListener('click', () => printDocs(list, title));
+  let shotCount = 0;
+  modal.root.querySelector('#doc-camera').addEventListener('change', async (e) => {
+    const file = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!file) return;
+    const note = modal.root.querySelector('#doc-cam-note');
+    if (note) note.textContent = 'جاري تجهيز الصورة…';
+    let blob = file;
+    let mime = file.type || 'image/jpeg';
+    if (file.size > MAX_DOC_BYTES || /^image\//i.test(mime)) {
+      const shrunk = await compressImageFile(file, MAX_DOC_BYTES);
+      if (shrunk) { blob = shrunk.blob; mime = shrunk.mime; }
+    }
+    if (blob.size > MAX_DOC_BYTES) {
+      showError('الصورة أكبر من 10 ميجا حتى بعد الضغط — جرّب تصورها تاني.');
+      if (note) note.textContent = '';
+      return;
+    }
+    shotCount += 1;
+    const stamp = new Date().toLocaleString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    try {
+      const meta = await saveDocFile({ name: `صورة ${shotCount} — ${stamp}.jpg`, mime, blob });
+      list.push({ ...meta, kind: 'file' });
+      errorBox.style.display = 'none';
+      paint();
+      if (note) note.textContent = `اتضافت صورة ${shotCount}. اضغط «تصوير بالكاميرا» تاني لو فيه صفحة كمان.`;
+    } catch (err) {
+      showError('تعذر حفظ الصورة: ' + (err.message || ''));
+    }
+  });
+
   modal.root.querySelector('#doc-add-link').addEventListener('click', () => {
     const name = modal.root.querySelector('#doc-link-name').value.trim();
     const url = modal.root.querySelector('#doc-link-url').value.trim();
