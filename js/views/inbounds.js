@@ -76,21 +76,28 @@ export function invoiceFees(row = {}) {
   const vat = round((base + duty) * (parseNum(row.vatRate) / 100));
   const dev = round(base * (parseNum(row.devRate) / 100));
   const atp = round(base * (parseNum(row.atpRate) / 100));
-  const other = parseNum(row.otherFees);
-  const flat = parseNum(row.flatFees);
-  const amanah = parseNum(row.amanah);
   const dumpRate = parseNum(row.dumpRate);
   const dumpPerTon = parseNum(row.dumpPerTon);
   const dump = round(dumpRate > 0 ? base * (dumpRate / 100) : dumpPerTon > 0 ? dumpPerTon * parseNum(row.qty) : 0);
+  const exempt = parseNum(row.exemptFees);
+  const other = parseNum(row.otherFees);
+  const inspect = parseNum(row.inspectFee);
+  const m82 = parseNum(row.m82Fee);
+  const auth = parseNum(row.authFees);
+  const additional = parseNum(row.additionalFees);
+  const amanah = parseNum(row.amanah);
   const tempRelease = String(row.releaseType || '') === 'سماح مؤقت';
-  // في السماح المؤقت: الإجمالي = الأمانة + الرسوم القطعية + رسوم أخرى
-  // (الوارد والقيمة المضافة والإغراق للعلم فقط، لأن الأمانة هي اللي بتتحصل).
-  const total = tempRelease
-    ? round(amanah + flat + other)
-    : round(duty + vat + dev + atp + other + flat + amanah + dump);
+  // زي مستند الجمرك: إجمالي ضرائب البنود = الضرائب والرسوم على البند،
+  // وإجمالي الضرائب والرسوم = إجمالي ضرائب البنود + الرسوم الإضافية.
+  // الأمانة بره الإجمالي، ونظام التحصيل بيقسمه: قطعي (الباقي) + أمانة.
+  const itemsTotal = round(duty + vat + dump + atp + exempt + other + inspect + m82 + auth);
+  const grandTotal = round(itemsTotal + additional);
+  const cashDue = round(grandTotal - (tempRelease ? amanah : 0));
   return {
-    foreign, rate, egp, duty, vat, dev, atp, other, flat, amanah, dump, dumpRate, dumpPerTon,
-    discharge, dischargeForeign, base, tempRelease, total
+    foreign, rate, egp, discharge, dischargeForeign, base,
+    duty, vat, dev, atp, dump, dumpRate, dumpPerTon,
+    exempt, other, inspect, m82, auth, additional, amanah, tempRelease,
+    itemsTotal, grandTotal, cashDue, total: grandTotal
   };
 }
 
@@ -140,7 +147,11 @@ export function inboundFields(data = {}) {
     { name: 'devRate', label: 'رسم التنمية %', type: 'number', step: '0.01' },
     { name: 'atpRate', label: 'ضريبة أ.ت.ص %', type: 'number', step: '0.01', help: 'ضريبة الأرباح التجارية والصناعية — بتتحسب على القيمة الخاضعة للرسوم (الفاتورة + التفريغ). سيبها فاضية لو مش بتتحصل.' },
     { name: 'otherFees', label: 'رسوم أخرى (ج.م)', type: 'number', step: '0.01' },
-    { name: 'flatFees', label: 'الرسوم القطعية (ج.م)', type: 'number', step: '0.01', help: 'بتتجمع من بنود الشهادة كلها، وبيتخصم منها الأمانة في سطر الصافي.' },
+    { name: 'exemptFees', label: 'رسوم معفاة (ج.م)', type: 'number', step: '0.01' },
+    { name: 'inspectFee', label: 'هيئة رسم فحص (ج.م)', type: 'number', step: '0.01' },
+    { name: 'm82Fee', label: 'هيئة رسم م82 (ج.م)', type: 'number', step: '0.01' },
+    { name: 'authFees', label: 'رسوم الهيئة (ج.م)', type: 'number', step: '0.01' },
+    { name: 'additionalFees', label: 'رسوم إضافية (ج.م)', type: 'number', step: '0.01', help: 'بند 36 في مستند الجمرك — بتتضاف بعد إجمالي ضرائب البنود.' },
     { name: 'amanah', label: 'الأمانة (ج.م)', type: 'number', step: '0.01', help: 'بتتحسب أوتوماتيك = ضريبة الوارد + القيمة المضافة + رسم الإغراق. لو كتبتها بنفسك بتفضل زي ما هي.' },
     { name: 'dischargeCostForeign', label: 'مصاريف التفريغ (بنفس عملة الفاتورة)', type: 'number', step: '0.01', help: 'بتتحول بنفس سعر التحويل، وبتتضاف على قيمة الفاتورة قبل حساب الرسوم.' },
     { name: 'dumpRate', label: 'رسم إغراق % (على القيمة الخاضعة)', type: 'number', step: '0.01', help: 'بيتقرأ أوتوماتيك من البند لو مسجل عليه نسبة، وتقدر تعدله أو تكتبه بنفسك. سيبه فاضي لو مفيش إغراق.' },
@@ -164,6 +175,35 @@ export function inboundFields(data = {}) {
     { name: 'guaranteeExpiry', label: 'تاريخ انتهاء الضمان', type: 'date', required: true },
     { name: 'guaranteeNo', label: 'رقم خطاب الضمان' },
     { name: 'taxValue', label: 'قيمة الضمان (ج.م)', type: 'number', required: true, step: '0.01' },
+    { type: 'note', label: 'مطابقة مستند الجمرك', help: 'اكتب أرقام مستند الجمرك هنا، والتطبيق يعرض جنبها الرقم اللي حسابه ويقولك مطابق ولا فيه فرق. كله اختياري.' },
+    { name: 'docContractRef', label: 'م. التعاقد (31)', placeholder: 'التخريج 2350 دولار أمريكي' },
+    { name: 'docTariffDate', label: 'تاريخ التعريفة (26)', placeholder: '15/12/2026 12:41' },
+    { name: 'docDeclaredValue', label: 'قيمة مقر عنها (27)', type: 'number', step: '0.01' },
+    { name: 'docInvoiceValueForeign', label: 'قيمة الفاتورة بالعملة (28)', type: 'number', step: '0.01' },
+    { name: 'docDuty', label: 'ضريبة الوارد في المستند (33)', type: 'number', step: '0.01' },
+    { name: 'docVat', label: 'ضريبة قيمة مضافة في المستند (33)', type: 'number', step: '0.01' },
+    { name: 'docDump', label: 'رسم إغراق في المستند (33)', type: 'number', step: '0.01' },
+    { name: 'docAtp', label: 'ضريبة أ.ت.ص في المستند (33)', type: 'number', step: '0.01' },
+    { name: 'docExempt', label: 'رسوم معفاة في المستند (33)', type: 'number', step: '0.01' },
+    { name: 'docOther', label: 'رسوم أخرى في المستند (33)', type: 'number', step: '0.01' },
+    { name: 'docInspect', label: 'هيئة رسم فحص في المستند (33)', type: 'number', step: '0.01' },
+    { name: 'docM82', label: 'هيئة رسم م82 في المستند (33)', type: 'number', step: '0.01' },
+    { name: 'docAuth', label: 'رسوم الهيئة في المستند (33)', type: 'number', step: '0.01' },
+    { name: 'docFinalValue', label: 'القيمة النهائية (30)', type: 'number', step: '0.01' },
+    { name: 'docItemQtyKg', label: 'الكمية كجم (32)', type: 'number', step: '0.01' },
+    { name: 'docItemWeightKg', label: 'الوزن كجم (32)', type: 'number', step: '0.01' },
+    { name: 'docItemOrigin', label: 'المنشأ (32)', placeholder: 'الولايات المتحدة الأمريكية' },
+    { name: 'docItemAgreement', label: 'الاتفاقية (32)', placeholder: 'النظام الأساسي' },
+    { name: 'docItemUsage', label: 'الاستخدام (32)', placeholder: 'انتاجي سلعي' },
+    { name: 'docItemDesc', label: 'وصف الصنف (32)', placeholder: 'PVC GRADE 190F' },
+    { name: 'docItemsTotal', label: 'إجمالي ضرائب البنود (34)', type: 'number', step: '0.01' },
+    { name: 'docAdditionalFees', label: 'رسوم إضافية في المستند (36)', type: 'number', step: '0.01' },
+    { name: 'docTotal', label: 'إجمالي الضرائب والرسوم (38)', type: 'number', step: '0.01' },
+    { name: 'docCash', label: 'قطعي (37)', type: 'number', step: '0.01' },
+    { name: 'docAmanah', label: 'أمانة (37)', type: 'number', step: '0.01' },
+    { name: 'docPayDate', label: 'تاريخ السداد (35)', placeholder: '12/12/2026' },
+    { name: 'docPaymentMethodText', label: 'طريقة السداد (39)', placeholder: 'تغطية رسم أمانة / سداد إلكتروني' },
+    { name: 'docVouchers', label: 'قسائم السداد (40)', placeholder: '152850, 152849' },
     { name: 'notes', label: 'ملاحظات', type: 'textarea', span: 'full' }
   ];
 }
@@ -209,7 +249,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       const feePanel = document.createElement('div');
       feePanel.id = 'inb-fees';
       feePanel.className = 'notice inb-fees';
-      const feeAnchor = modal.root.querySelector('#f_flatFees');
+      const feeAnchor = modal.root.querySelector('#f_additionalFees');
       if (feeAnchor && feeAnchor.closest('.field')) feeAnchor.closest('.field').after(feePanel);
       const fieldNum = (id) => parseNum((modal.root.querySelector(`#${id}`) || {}).value);
       const fieldVal = (id) => String((modal.root.querySelector(`#${id}`) || {}).value || '').trim();
@@ -220,7 +260,9 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           invoiceValueForeign: fieldNum('f_invoiceValueForeign'), exchangeRate: fieldNum('f_exchangeRate'),
           dutyRate: fieldNum('f_dutyRate'), vatRate: fieldNum('f_vatRate'),
           devRate: fieldNum('f_devRate'), atpRate: fieldNum('f_atpRate'), otherFees: fieldNum('f_otherFees'),
-          flatFees: fieldNum('f_flatFees'), amanah: fieldNum('f_amanah'),
+          exemptFees: fieldNum('f_exemptFees'), inspectFee: fieldNum('f_inspectFee'), m82Fee: fieldNum('f_m82Fee'),
+          authFees: fieldNum('f_authFees'), additionalFees: fieldNum('f_additionalFees'),
+          amanah: fieldNum('f_amanah'),
           dumpRate: fieldNum('f_dumpRate'), dumpPerTon: fieldNum('f_dumpPerTon'), qty: fieldNum('f_qty'),
           dischargeCostForeign: fieldNum('f_dischargeCostForeign'),
           releaseType: fieldVal('f_releaseType')
@@ -238,7 +280,6 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             settingAmanah = false;
           }
           f.amanah = 0;
-          f.total = Math.round((f.total - prevAmanah) * 100) / 100;
         }
         if (amanahEl && tempRelease && !amanahManual) {
           const auto = Math.round((f.duty + f.vat + f.dump) * 100) / 100;
@@ -249,8 +290,8 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             settingAmanah = false;
           }
           f.amanah = auto;
-          f.total = Math.round((f.total - prev + auto) * 100) / 100;
         }
+        f.cashDue = Math.round((f.grandTotal - (f.tempRelease ? f.amanah : 0)) * 100) / 100;
         const exemptDuty = fieldNum('f_dutyRate') === 0 && fieldVal('f_dutyRate') !== '';
         feePanel.innerHTML = `${icon('money', 16)}<div>
           <div class="small" style="display:flex;gap:14px;flex-wrap:wrap">
@@ -262,13 +303,20 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           <div class="small" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px">
             <span>ضريبة وارد: <b>${exemptDuty ? 'معفى' : fmtEGP(f.duty)}</b></span>
             <span>قيمة مضافة: <b>${fmtEGP(f.vat)}</b></span>
-            <span>رسم تنمية: <b>${fmtEGP(f.dev)}</b></span>
-            <span>ضريبة أ.ت.ص: <b>${fmtEGP(f.atp)}</b></span>
-            <span>رسوم أخرى: <b>${fmtEGP(f.other)}</b></span>
-            <span>رسوم قطعية: <b>${fmtEGP(f.flat)}</b></span>
-            ${f.tempRelease ? `<span>أمانة: <b>${fmtEGP(f.amanah)}</b></span>` : ''}
-            <span>رسم إغراق: <b>${fmtEGP(f.dump)}</b></span>
-            <span>إجمالي الرسوم: <b>${fmtEGP(f.total)}</b></span>
+            <span>إغراق: <b>${fmtEGP(f.dump)}</b></span>
+            <span>أ.ت.ص: <b>${fmtEGP(f.atp)}</b></span>
+            <span>معفاة: <b>${fmtEGP(f.exempt)}</b></span>
+            <span>أخرى: <b>${fmtEGP(f.other)}</b></span>
+            <span>فحص: <b>${fmtEGP(f.inspect)}</b></span>
+            <span>م82: <b>${fmtEGP(f.m82)}</b></span>
+            <span>الهيئة: <b>${fmtEGP(f.auth)}</b></span>
+            ${f.dev ? `<span>تنمية: <b>${fmtEGP(f.dev)}</b></span>` : ''}
+          </div>
+          <div class="small" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px">
+            <span>إجمالي ضرائب البنود: <b>${fmtEGP(f.itemsTotal)}</b></span>
+            <span>رسوم إضافية: <b>${fmtEGP(f.additional)}</b></span>
+            <span>إجمالي الضرائب والرسوم: <b>${fmtEGP(f.grandTotal)}</b></span>
+            ${f.tempRelease ? `<span>أمانة: <b>${fmtEGP(f.amanah)}</b></span><span>قطعي: <b>${fmtEGP(f.cashDue)}</b></span>` : ''}
           </div>
         </div>`;
       };
@@ -351,7 +399,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           paintFees();
         });
       }
-      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_dutyRate', 'f_vatRate', 'f_devRate', 'f_atpRate', 'f_otherFees', 'f_flatFees', 'f_amanah', 'f_dumpRate', 'f_dumpPerTon', 'f_qty', 'f_dischargeCostForeign'].forEach((id) => {
+      ['f_invoiceValueForeign', 'f_exchangeRate', 'f_dutyRate', 'f_vatRate', 'f_devRate', 'f_atpRate', 'f_otherFees', 'f_exemptFees', 'f_inspectFee', 'f_m82Fee', 'f_authFees', 'f_additionalFees', 'f_amanah', 'f_dumpRate', 'f_dumpPerTon', 'f_qty', 'f_dischargeCostForeign'].forEach((id) => {
         const el = modal.root.querySelector(`#${id}`);
         if (!el) return;
         el.addEventListener('input', paintFees);
@@ -592,7 +640,7 @@ export default {
       });
     }
     if (action === 'export') {
-      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'البند الجمركي', 'قيمة الفاتورة', 'العملة', 'سعر التحويل', 'القيمة بالمصري', 'القيمة الخاضعة للرسوم', 'ضريبة الوارد', 'القيمة المضافة', 'رسم التنمية', 'ضريبة أ.ت.ص', 'رسوم أخرى', 'الرسوم القطعية', 'الأمانة', 'مصاريف التفريغ', 'رسم الإغراق', 'إجمالي الرسوم']];
+      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'نوع الضمان', 'البنك', 'تاريخ انتهاء الضمان', 'رقم خطاب الضمان', 'قيمة الضمان', 'المتبقي من الضمان', 'المتبقي من الكمية', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'البند الجمركي', 'قيمة الفاتورة', 'العملة', 'سعر التحويل', 'القيمة بالمصري', 'القيمة الخاضعة للرسوم', 'ضريبة الوارد', 'القيمة المضافة', 'رسم التنمية', 'ضريبة أ.ت.ص', 'رسوم معفاة', 'رسوم أخرى', 'هيئة رسم فحص', 'هيئة رسم م82', 'رسوم الهيئة', 'إجمالي ضرائب البنود', 'رسوم إضافية', 'إجمالي الضرائب والرسوم', 'قطعي', 'أمانة', 'مصاريف التفريغ', 'رسم الإغراق']];
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
@@ -600,7 +648,7 @@ export default {
           parseNum(i.qty), i.customsOffice, GUARANTEE_LABELS[i.guaranteeType] || i.guaranteeType, i.bankName,
           fmtDate(i.guaranteeExpiry), i.guaranteeNo, parseNum(i.taxValue), s ? s.remainingTax : 0, s ? s.remainingQty : 0,
           i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, i.hsCode, f.foreign, i.currency, parseNum(i.exchangeRate),
-          f.egp, f.base, f.duty, f.vat, f.dev, f.atp, f.other, f.flat, f.amanah, f.discharge, f.dump, f.total]);
+          f.egp, f.base, f.duty, f.vat, f.dev, f.atp, f.exempt, f.other, f.inspect, f.m82, f.auth, f.itemsTotal, f.additional, f.grandTotal, f.cashDue, f.amanah, f.discharge, f.dump]);
       });
       exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows }]);
     }
@@ -743,6 +791,71 @@ export function renderInboundDetail(root, ctx, id) {
   const hsCodeText = String(inb.hsCode || (hsBand && hsBand.num) || '').trim();
   const bandExempt = Boolean(hsCodeText || inb.hsId) && parseNum(inb.dutyRate) === 0;
   const bandAgreements = hsBand ? agreementsSummary(hsBand) : '';
+  const docNear = (a, b) => Math.abs(parseNum(a) - parseNum(b)) <= 0.05;
+  const docRows = [];
+  const docRow = (label, docVal, appVal, money = true) => {
+    if (parseNum(docVal) === 0) return;
+    const diff = parseNum(docVal) - parseNum(appVal);
+    docRows.push({
+      label,
+      doc: money ? fmtEGP(docVal) : fmtNum(docVal),
+      app: money ? fmtEGP(appVal) : fmtNum(appVal),
+      state: docNear(docVal, appVal) ? pill('مطابق', 'ok') : pill(`فرق ${fmtNum(diff)}`, 'danger')
+    });
+  };
+  docRow('قيمة مقر عنها (27)', inb.docDeclaredValue, fees.base);
+  docRow('قيمة الفاتورة بالعملة (28)', inb.docInvoiceValueForeign, fees.foreign, false);
+  docRow('القيمة النهائية (30)', inb.docFinalValue, fees.base);
+  docRow('ضريبة الوارد (33)', inb.docDuty, fees.duty);
+  docRow('ضريبة قيمة مضافة (33)', inb.docVat, fees.vat);
+  docRow('رسم إغراق على الوارد (33)', inb.docDump, fees.dump);
+  docRow('ضريبة أ.ت.ص (33)', inb.docAtp, fees.atp);
+  docRow('رسوم معفاة (33)', inb.docExempt, fees.exempt);
+  docRow('رسوم أخرى (33)', inb.docOther, fees.other);
+  docRow('هيئة رسم فحص (33)', inb.docInspect, fees.inspect);
+  docRow('هيئة رسم م82 (33)', inb.docM82, fees.m82);
+  docRow('رسوم الهيئة (33)', inb.docAuth, fees.auth);
+  docRow('إجمالي ضرائب البنود (34)', inb.docItemsTotal, fees.itemsTotal);
+  docRow('رسوم إضافية (36)', inb.docAdditionalFees, fees.additional);
+  docRow('إجمالي الضرائب والرسوم (38)', inb.docTotal, fees.grandTotal);
+  docRow('قطعي (37)', inb.docCash, fees.cashDue);
+  docRow('أمانة (37)', inb.docAmanah, fees.amanah);
+  const docMatched = docRows.filter((r) => r.state.includes('مطابق')).length;
+  const docInfo = [
+    ['م. التعاقد (31)', inb.docContractRef],
+    ['تاريخ التعريفة (26)', inb.docTariffDate],
+    ['تاريخ السداد (35)', inb.docPayDate],
+    ['طريقة السداد (39)', inb.docPaymentMethodText],
+    ['قسائم السداد (40)', inb.docVouchers],
+    ['الكمية كجم (32)', inb.docItemQtyKg ? fmtNum(inb.docItemQtyKg) : ''],
+    ['الوزن كجم (32)', inb.docItemWeightKg ? fmtNum(inb.docItemWeightKg) : ''],
+    ['المنشأ (32)', inb.docItemOrigin],
+    ['الاتفاقية (32)', inb.docItemAgreement],
+    ['الاستخدام (32)', inb.docItemUsage],
+    ['وصف الصنف (32)', inb.docItemDesc]
+  ].filter(([, v]) => String(v === null || v === undefined ? '' : v).trim() !== '');
+  const docCard = (docRows.length || docInfo.length)
+    ? `<div class="card">
+        <div class="card-head">
+          <h2>مطابقة مستند الجمرك</h2>
+          <span class="hint">${docRows.length ? `${docMatched} من ${docRows.length} مطابق` : 'بيانات وصفية بس'}</span>
+        </div>
+        <div class="card-body tight">
+          ${docRows.length ? dataTable({
+            columns: [
+              { label: 'البند', render: (r) => esc(r.label) },
+              { label: 'في المستند', align: 'end', render: (r) => r.doc },
+              { label: 'في التطبيق', align: 'end', render: (r) => r.app },
+              { label: 'الحالة', align: 'end', render: (r) => r.state }
+            ],
+            rows: docRows,
+            empty: 'مفيش بيانات مستند مسجلة'
+          }) : ''}
+          ${docInfo.length ? `<div class="card-body"><dl class="dl">${docInfo.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(String(v))}</dd></div>`).join('')}</dl></div>` : ''}
+        </div>
+      </div>`
+    : '';
+
   const bandDump = hsBand ? dumpLabel(hsBand) : '';
   const allocs = [];
   (data.outbounds || []).forEach((out) => {
@@ -832,18 +945,23 @@ export function renderInboundDetail(root, ctx, id) {
             <div><dt>القيمة الخاضعة للرسوم = إجمالي المصري للفاتورة والتفريغ</dt><dd><span class="strong">${fmtEGP(fees.base)}</span></dd></div>
             <div><dt>البند الجمركي</dt><dd>${hsCodeText ? `<span class="mono">${esc(hsCodeText)}</span>${hsBand && hsBand.desc ? ` — ${esc(hsBand.desc)}` : ''}${bandExempt ? ` ${pill('معفى', 'ok')}` : ''}` : '<span class="muted">—</span>'}</dd></div>
             <div><dt>ضريبة الوارد (${fmtNum(inb.dutyRate)}%)</dt><dd>${bandExempt ? pill('معفى', 'ok') : fmtEGP(fees.duty)}</dd></div>
-            <div><dt>القيمة المضافة (${fmtNum(inb.vatRate)}%)</dt><dd>${fmtEGP(fees.vat)}</dd></div>
-            <div><dt>رسم التنمية (${fmtNum(inb.devRate)}%)</dt><dd>${fmtEGP(fees.dev)}</dd></div>
+            <div><dt>ضريبة القيمة المضافة (${fmtNum(inb.vatRate)}%)</dt><dd>${fmtEGP(fees.vat)}</dd></div>
+            <div><dt>رسم إغراق على الوارد${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>
             <div><dt>ضريبة أ.ت.ص (${fmtNum(inb.atpRate)}%)</dt><dd>${fmtEGP(fees.atp)}</dd></div>
+            ${fees.dev ? `<div><dt>رسم التنمية (${fmtNum(inb.devRate)}%)</dt><dd>${fmtEGP(fees.dev)}</dd></div>` : ''}
+            <div><dt>رسوم معفاة</dt><dd>${fmtEGP(fees.exempt)}</dd></div>
             <div><dt>رسوم أخرى</dt><dd>${fmtEGP(fees.other)}</dd></div>
-            <div><dt>الرسوم القطعية</dt><dd>${fmtEGP(fees.flat)}</dd></div>
-            ${(String(inb.releaseType || '') === 'سماح مؤقت' || fees.amanah)
-              ? `<div><dt>الأمانة</dt><dd>${fmtEGP(fees.amanah)}${fees.amanah && !inb.amanahManual ? ' <span class="muted small">(وارد + قيمة مضافة + إغراق)</span>' : ''}</dd></div>
-            ${fees.flat > 0 && fees.amanah > 0 ? `<div><dt>صافي الرسوم القطعية بعد خصم الأمانة</dt><dd>${fmtEGP(fees.flat - fees.amanah)}</dd></div>` : ''}`
+            <div><dt>هيئة رسم فحص</dt><dd>${fmtEGP(fees.inspect)}</dd></div>
+            <div><dt>هيئة رسم م82</dt><dd>${fmtEGP(fees.m82)}</dd></div>
+            <div><dt>رسوم الهيئة</dt><dd>${fmtEGP(fees.auth)}</dd></div>
+            <div><dt>إجمالي ضرائب البنود</dt><dd><span class="strong">${fmtEGP(fees.itemsTotal)}</span></dd></div>
+            <div><dt>رسوم إضافية</dt><dd>${fmtEGP(fees.additional)}</dd></div>
+            <div><dt>إجمالي الضرائب والرسوم</dt><dd><span class="strong">${fmtEGP(fees.grandTotal)}</span></dd></div>
+            ${fees.tempRelease
+              ? `<div><dt>نظام التحصيل — قطعي</dt><dd>${fmtEGP(fees.cashDue)}</dd></div>
+            <div><dt>نظام التحصيل — أمانة</dt><dd>${fmtEGP(fees.amanah)}${fees.amanah && !inb.amanahManual ? ' <span class="muted small">(وارد + قيمة مضافة + إغراق)</span>' : ''}</dd></div>`
               : ''}
-            <div><dt>رسم الإغراق${bandDump ? ` (${esc(bandDump)})` : ''}</dt><dd>${fmtEGP(fees.dump)}</dd></div>
             ${bandAgreements ? `<div><dt>اتفاقيات تفضيلية</dt><dd>${esc(bandAgreements)}</dd></div>` : ''}
-            <div><dt>إجمالي الرسوم</dt><dd><span class="strong">${fmtEGP(fees.total)}</span>${fees.tempRelease ? ' <span class="muted small">(الأمانة + القطعية + رسوم أخرى)</span>' : ''}</dd></div>
           </dl>
           ${bandExempt && (fees.vat || fees.dev || fees.dump || fees.other)
             ? `<div class="notice" style="margin-top:10px">${icon('alert', 16)}<div class="small">البند معفى من ضريبة الوارد، لكن لسه بيتحصل: ${[fees.vat ? 'قيمة مضافة' : '', fees.dev ? 'رسم تنمية' : '', fees.dump ? 'رسم إغراق' : '', fees.other ? 'رسوم أخرى' : ''].filter(Boolean).join(' + ')}.</div></div>`
@@ -852,6 +970,7 @@ export function renderInboundDetail(root, ctx, id) {
       </div>
     </div>
 
+    ${docCard}
     ${shipmentLinkCard(data, inb)}
     <div class="card">
       <div class="card-head">
