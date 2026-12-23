@@ -649,8 +649,8 @@ input[data-money] { direction: ltr; text-align: right; font-variant-numeric: tab
 .inb-items-table th, .inb-items-table td { padding: 4px 5px; }
 .inb-items-table th { white-space: normal; line-height: 1.25; font-size: 11px; vertical-align: bottom; }
 .inb-items-table td { white-space: nowrap; }
-.inb-items-table .input { padding: 4px 4px; min-width: 52px; width: 100%; font-size: 12px; }
-.inb-items-table select.input { min-width: 56px; padding-left: 2px; padding-right: 2px; }
+.inb-items-table .input { padding: 4px 4px; min-width: 0; width: 100%; font-size: 12px; }
+.inb-items-table select.input { min-width: 0; padding-left: 0; padding-right: 0; }
 .inb-items-table .btn-sm { padding: 3px 8px; font-size: 11px; }
 .inb-items-card { grid-column: 1 / -1; width: 100%; }
 .inb-items-card .card-body { padding: 10px 12px; }
