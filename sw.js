@@ -1,5 +1,5 @@
 /* عامل الخدمة: تحديث فوري للملفات من الشبكة، ونسخة محفوظة للعمل بدون إنترنت. */
-const CACHE = 'customs-dept-v51';
+const CACHE = 'customs-dept-v52';
 const SHELL = [
   './',
   './index.html',
@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
   if (isPage) {
     // الشبكة أولًا حتى تظهر أي تحديثات فورًا، والنسخة المحفوظة عند انقطاع الإنترنت.
     event.respondWith(
-      fetch(req).then((res) => {
+      fetch(new Request(req, { cache: 'reload' })).then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy));

@@ -182,7 +182,7 @@ function renderShell() {
   renderActions(view);
   const org = store.state.settings.org || APP.defaultOrg || 'لم تُضبط بيانات الشركة';
   document.getElementById('brand-org').textContent = org;
-  document.getElementById('storage-note').textContent = store.adapter.describe();
+  document.getElementById('storage-note').textContent = `${store.adapter.describe()} — نسخة ${APP.version}`;
   renderNav();
 }
 
@@ -337,7 +337,15 @@ async function boot() {
   if (sync.configured) sync.startAuto();
   if (store.saveError) toast(store.saveError, 'err');
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    // نسخة جديدة من عامل الخدمة بتاخد الكنترول على طول، والصفحة بتتحدث مرة واحدة لوحدها.
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register(`./sw.js?v=${encodeURIComponent(APP.version)}`).catch(() => {});
   }
 }
 
