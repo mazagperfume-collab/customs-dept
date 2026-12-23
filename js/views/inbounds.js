@@ -259,8 +259,10 @@ export function openInboundForm(ctx, values = {}, options = {}) {
       fxRef = bindCertificateRate(modal.root, values);
       // قسم بنود الشهادة (كل بند ليه نسبة استخدام ونسبة هالك) — بيتحط لوحده تحت
       const itemsSection = document.createElement('div');
-      itemsSection.className = 'card';
+      itemsSection.className = 'card inb-items-card';
       itemsSection.style.marginTop = '14px';
+      itemsSection.style.gridColumn = '1 / -1';
+      itemsSection.style.width = '100%';
       itemsSection.innerHTML = `<div class="card-head"><h2>بنود الشهادة (الخامات) والنسب</h2><span class="hint">سطر لكل صنف</span></div><div class="card-body"><div id="inb-items"></div></div>`;
       const notesField = modal.root.querySelector('#f_notes');
       const notesWrap = notesField && notesField.closest('.field');

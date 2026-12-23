@@ -650,3 +650,5 @@ input[data-money] { direction: ltr; text-align: right; font-variant-numeric: tab
 .inb-items-table .input { padding: 4px 6px; min-width: 62px; font-size: 12px; }
 .inb-items-table select.input { min-width: 66px; padding-left: 2px; padding-right: 2px; }
 .inb-items-table .btn-sm { padding: 3px 8px; font-size: 11px; }
+.inb-items-card { grid-column: 1 / -1; width: 100%; }
+.inb-items-card .card-body { padding: 10px 12px; }
