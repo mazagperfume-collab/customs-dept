@@ -141,7 +141,7 @@ export function inboundFields(data = {}) {
     { name: 'brokerDocsDate', label: 'تاريخ استلام مكتب التخليص للمستندات', type: 'date' },
     { name: 'bankDocsDate', label: 'تاريخ استلام المستندات من البنك', type: 'date' },
     { type: 'note', label: 'الرسوم الجمركية', help: 'الترتيب زي مستند الجمرك: الفاتورة والتفريغ ← القيمة المقر عنها بالمصري ← الضرائب والرسوم ← الإجمالي ← الأمانة ← القطعي.' },
-    { name: 'hsCode', label: 'البند الجمركي', type: 'combo', options: hsCodeOptions, placeholder: '3904.10.00.00', help: 'اختار بند من المكتبة أو اكتب رقم البند بالعشرة أرقام. النِسَب والاتفاقيات بتتقرأ من المكتبة، وتقدر تعدلها هنا.' },
+    { name: 'hsCode', label: 'البند الجمركي', type: 'combo', options: hsCodeOptions, placeholder: '3904.10.00.00', help: 'اختار بند من المكتبة أو اكتب رقم البند بالعشرة أرقام. الضرائب والاتفاقيات بتتقرأ من البند الجمركي.' },
     { name: 'currency', label: 'العملة', type: 'select', options: CURRENCIES },
     { name: 'invoiceValueForeign', label: 'قيمة الفاتورة بالعملة', type: 'number', step: '0.01' },
     { name: 'dischargeCostForeign', label: 'مصاريف التفريغ بالعملة', type: 'number', step: '0.01', help: 'بنفس عملة الفاتورة، وبتتحول بنفس سعر التحويل.' },
