@@ -635,6 +635,7 @@ export function exportXLSX(filename, sheets) {
       wch: Math.min(38, Math.max(10, ...sheet.rows.map((r) => String(r[i] === undefined ? '' : r[i]).length + 2)))
     }));
     ws['!cols'] = widths;
+    if (Array.isArray(sheet.merges) && sheet.merges.length) ws['!merges'] = sheet.merges;
     window.XLSX.utils.book_append_sheet(wb, ws, sheet.name.slice(0, 31));
   });
   window.XLSX.writeFile(wb, filename);

@@ -792,6 +792,9 @@ export default {
       const CERT_COLUMNS = ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'الجمرك', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة', 'إجمالي كمية الشهادة (طن)'];
       const ITEM_COLUMNS = ['اسم الصنف', 'نوع المنتج', 'البند الجمركي (الصنف)', 'الكمية بالطن', 'سعر الوحدة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)'];
       const rows = [[...CERT_COLUMNS, ...ITEM_COLUMNS, ...FEE_COLUMNS, ...GUARANTEE_COLUMNS]];
+      const headerLen = rows[0].length;
+      const itemStartCol = CERT_COLUMNS.length;
+      const merges = [];
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
@@ -799,18 +802,28 @@ export default {
         const certItems = (Array.isArray(i.items) && i.items.length)
           ? i.items
           : [{ itemName: i.itemName, productType: i.productType, hsCode: i.hsCode, qty: parseNum(i.qty), unitPrice: parseNum(i.unitPrice), usagePct: parseNum(i.usagePct), wastePct: parseNum(i.wastePct) }];
+        const certStartRow = rows.length; // صف أول بند في الشهادة
         certItems.forEach((row, itemIndex) => {
           // أعمدة الرسوم والضمان على مستوى الشهادة: بتتكتب في أول سطر بس عشان أي جمع يطلع صح.
           const certLevel = itemIndex === 0
             ? [...feeRow(i, f), ...guaranteeRow(i, s, f)]
             : Array(FEE_COLUMNS.length + GUARANTEE_COLUMNS.length).fill('');
+          const certPart = itemIndex === 0 ? certCells : certCells.map(() => '');
           rows.push([
-            ...certCells,
+            ...certPart,
             row.itemName || '', row.productType || '', row.hsCode || '',
             parseNum(row.qty), parseNum(row.unitPrice), parseNum(row.usagePct), parseNum(row.wastePct),
             ...certLevel
           ]);
         });
+        const certEndRow = rows.length - 1;
+        if (certEndRow > certStartRow) {
+          // دمج رأسي لأعمدة الشهادة (كل الأعمدة ما عدا أعمدة البند)
+          for (let c = 0; c < headerLen; c += 1) {
+            if (c >= itemStartCol && c < itemStartCol + 7) continue;
+            merges.push({ s: { r: certStartRow, c }, e: { r: certEndRow, c } });
+          }
+        }
       });
       const feeStart = 15 + 7;
       const moneyCols = [];
@@ -825,7 +838,7 @@ export default {
         ['عمود «إجمالي كمية الشهادة (طن)» = مجموع كميات كل بنود الشهادة، وبيتكرر في كل سطر.']
       ];
       exportXLSX('شهادات_الوارد.xlsx', [
-        { name: 'شهادات الوارد', rows, moneyCols, colFormats: { [rateCol]: '#,##0.0000' } },
+        { name: 'شهادات الوارد', rows, moneyCols, colFormats: { [rateCol]: '#,##0.0000' }, merges },
         { name: 'ملاحظة', rows: note }
       ]);
     }
