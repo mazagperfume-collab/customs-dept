@@ -58,7 +58,9 @@ export function fmtDate(dateStr) {
 export function fmtNum(n, digits = 2) {
   const num = Number(n);
   if (!Number.isFinite(num)) return '0';
-  return num.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const text = num.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  // علامة LTR خفية قبل السالب عشان الإشارة ما تتقلبش في النص العربي
+  return num < 0 ? '\u200E' + text : text;
 }
 
 export function fmtQty(n) {
