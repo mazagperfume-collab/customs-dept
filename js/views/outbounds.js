@@ -8,7 +8,7 @@ import {
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, openModal, confirmAction, toast,
   exportXLSX, searchMatch, debounce, bindBulk, importModal, downloadTemplate,
-  openDocsManager, docsBadges, openDoc, yearOptions, isoToDMY, dmyToISO
+  openDocsManager, docsBadges, openDoc, yearOptions, isoToDMY, dmyToISO, withFocusKept
 } from '../ui.js';
 import { systemYears } from './inbounds.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
@@ -512,7 +512,7 @@ export default {
     });
 
     const q = root.querySelector('#ob-q');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); this.render(root, ctx); }, 220));
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); withFocusKept(() => this.render(root, ctx))(); }, 220));
     root.querySelector('#ob-year').addEventListener('change', (e) => { state.year = e.target.value; this.render(root, ctx); });
   }
 };

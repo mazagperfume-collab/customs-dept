@@ -2,7 +2,7 @@
  * قاعدة البنود الجمركية + حاسبة تقدير الضريبة الجمركية والقيمة المضافة.
  */
 import { fmtNum, fmtEGP, parseNum } from '../calc.js';
-import { icon, esc, dash, pill, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch, bindBulk } from '../ui.js';
+import { icon, esc, dash, pill, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch, bindBulk, debounce, withFocusKept } from '../ui.js';
 
 const state = { q: '' };
 
@@ -218,7 +218,7 @@ export default {
     });
 
     const q = root.querySelector('#hs-q');
-    q.addEventListener('input', () => { state.q = q.value.trim(); this.render(root, ctx); });
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); withFocusKept(() => this.render(root, ctx))(); }, 200));
 
     const calc = () => {
       const item = (data.hs || []).find((h) => h.id === root.querySelector('#calc-item').value);

@@ -12,7 +12,7 @@ import {
 import {
   icon, esc, pill, dash, dataTable, formModal, confirmAction, toast, searchMatch, debounce, importModal,
   openModal, fieldsHTML, readForm, openDocsManager, docsBadges, openDoc, printHTML,
-  downloadTemplate, bindBulk, yearOptions, invalidDateField, letterhead, docFooter
+  downloadTemplate, bindBulk, yearOptions, invalidDateField, letterhead, docFooter, withFocusKept
 } from '../ui.js';
 import { systemYears } from './inbounds.js';
 import { bindLabelButton, bulkLabels, qrLabelButton } from '../certificate-qr.js';
@@ -278,7 +278,7 @@ function openCertForm(ctx, values = {}) {
   });
   ['f_exchangeRate', 'f_certYear'].forEach((id) => {
     const el = modal.root.querySelector(`#${id}`);
-    if (el) el.addEventListener('input', () => { paint(); });
+    if (el) el.addEventListener('input', () => { withFocusKept(paint)(); });
   });
   const fxReference = bindCertificateRate(modal.root, values);
 
@@ -1060,7 +1060,7 @@ export default {
     });
 
     const q = root.querySelector('#sub-q');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); paint(); bindActions(); }, 220));
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); withFocusKept(() => { paint(); bindActions(); })(); }, 220));
 
     host.addEventListener('click', async (e) => {
       const target = e.target.closest('[data-edit],[data-del],[data-view],[data-docs],[data-edit-client],[data-del-client],[data-edit-item],[data-del-item],[data-add]');

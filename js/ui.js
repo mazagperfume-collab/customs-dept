@@ -1168,3 +1168,60 @@ export function sum(rows, fn) {
 }
 
 export { fmtDate, fmtNum, parseNum };
+
+/* ------------------- حفظ التركيز أثناء إعادة رسم الواجهة ------------------- */
+/* بعض الشاشات بتعيد رسم نفسها بعد الكتابة (بحث، إجماليات). لو الخانة اللي المستخدم
+   بيكتب فيها اتعاد بناؤها، الفوكس بيروح للحرف التاني. هنا بنرجّع الفوكس والكاريتر. */
+let focusMemo = null;
+
+function restoreFocusIfLost() {
+  const memo = focusMemo;
+  if (!memo) return;
+  if (memo.node && memo.node.isConnected) return;
+  const el = document.getElementById(memo.id);
+  if (!el) { focusMemo = null; return; }
+  const active = document.activeElement;
+  if (active && active !== document.body && active !== el) return;
+  el.focus();
+  if (typeof memo.start === 'number' && typeof el.setSelectionRange === 'function') {
+    try { el.setSelectionRange(memo.start, memo.end); } catch (err) { /* أنواع مش بتدعم التحديد */ }
+  }
+  focusMemo = { ...memo, node: el };
+}
+
+document.addEventListener('input', (event) => {
+  const el = event.target;
+  if (!el || !el.id || !el.matches || !el.matches('input,select,textarea')) return;
+  let start = null;
+  let end = null;
+  try { start = el.selectionStart; end = el.selectionEnd; } catch (err) { /* select */ }
+  focusMemo = { id: el.id, node: el, start, end };
+  requestAnimationFrame(restoreFocusIfLost);
+  setTimeout(restoreFocusIfLost, 320);
+}, true);
+
+document.addEventListener('focusin', (event) => {
+  if (focusMemo && event.target && event.target.id !== focusMemo.id) focusMemo = null;
+}, true);
+
+/** يشغّل دالة إعادة رسم مع الحفاظ على الفوكس والكاريتر في الخانة اللي المستخدم بيكتب فيها. */
+export function withFocusKept(fn) {
+  return (...args) => {
+    const active = document.activeElement;
+    const id = active && active.id;
+    let start = null;
+    let end = null;
+    try { start = active.selectionStart; end = active.selectionEnd; } catch (err) { /* مش input */ }
+    const result = fn(...args);
+    if (id) {
+      const el = document.getElementById(id);
+      if (el && el !== document.activeElement) {
+        el.focus();
+        if (typeof start === 'number' && typeof el.setSelectionRange === 'function') {
+          try { el.setSelectionRange(start, end); } catch (err) { /* أنواع مش بتدعم التحديد */ }
+        }
+      }
+    }
+    return result;
+  };
+}

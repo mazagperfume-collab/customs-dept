@@ -9,7 +9,7 @@ import { GUARANTEE_TYPES, GUARANTEE_LABELS, CUSTOMS_OFFICES, TEMP_MONTHS, PORTS,
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast, openModal,
   exportXLSX, searchMatch, debounce, importModal, downloadTemplate, bindBulk,
-  openDocsManager, docsBadges, openDoc, yearOptions, moneyText, downloadDocs, printDocs, dmyToISO
+  openDocsManager, docsBadges, openDoc, yearOptions, moneyText, downloadDocs, printDocs, dmyToISO, withFocusKept
 } from '../ui.js';
 import { bindLabelButton, bulkLabels, certificateHash, qrLabelButton } from '../certificate-qr.js';
 import { bindAcidAutofill, inboundFromShipment } from '../acid-autofill.js';
@@ -287,6 +287,15 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           }];
       let itemsState = itemsSeed;
       itemsStateRef = itemsState;
+      const paintItemsTotals = () => {
+        if (!itemsHost) return;
+        const totalEl = itemsHost.querySelector('[data-items-total]');
+        if (!totalEl) return;
+        const totalQty = itemsState.reduce((sum, row) => sum + parseNum(row.qty), 0);
+        const totalVal = itemsState.reduce((sum, row) => sum + (parseNum(row.qty) * parseNum(row.unitPrice)), 0);
+        const cur = (itemsState[0] && String(itemsState[0].currency || '').trim()) || 'USD';
+        totalEl.textContent = `إجمالي الكمية: ${fmtNum(totalQty)} طن — إجمالي الشهادة: ${fmtNum(totalVal)} ${cur} — ${itemsState.length} بند`;
+      };
       const paintItems = () => {
         if (!itemsHost) return;
         itemsHost.innerHTML = `<div class="table-wrap"><table class="data inb-items-table"><colgroup><col style="width:13%"><col style="width:14%"><col style="width:14%"><col style="width:9%"><col style="width:10%"><col style="width:11%"><col style="width:11%"><col style="width:9%"><col style="width:9%"><col style="width:6%"></colgroup><thead><tr>
@@ -298,7 +307,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             <td><select class="input" data-k="currency">${CURRENCIES.map((cur) => `<option value="${cur}"${(row.currency || 'USD') === cur ? ' selected' : ''}>${cur}</option>`).join('')}</select></td>
             <td><input class="input num" data-k="qty" inputmode="decimal" value="${esc(row.qty === 0 || row.qty ? String(row.qty) : '')}"></td>
             <td><input class="input num" data-k="unitPrice" inputmode="decimal" value="${esc(row.unitPrice === 0 || row.unitPrice ? String(row.unitPrice) : '')}"></td>
-            <td class="num">${fmtNum(parseNum(row.qty) * parseNum(row.unitPrice))}</td>
+            <td class="num" data-row-total>${fmtNum(parseNum(row.qty) * parseNum(row.unitPrice))}</td>
             <td><input class="input num" data-k="usagePct" inputmode="decimal" value="${esc(row.usagePct === 0 || row.usagePct ? String(row.usagePct) : '')}"></td>
             <td><input class="input num" data-k="wastePct" inputmode="decimal" value="${esc(row.wastePct === 0 || row.wastePct ? String(row.wastePct) : '')}"></td>
             <td><button class="btn btn-danger btn-sm" type="button" data-del-row="${index}">حذف</button></td>
@@ -312,7 +321,12 @@ export function openInboundForm(ctx, values = {}, options = {}) {
             const rowEl = input.closest('[data-item-row]');
             const index = Number(rowEl.dataset.itemRow);
             itemsState[index][input.dataset.k] = input.value;
-            if (input.dataset.k === 'qty' || input.dataset.k === 'unitPrice' || input.dataset.k === 'currency') paintItems();
+            // تحديث موضعي بس: قيمة السطر والإجماليات — من غير إعادة بناء الجدول
+            if (input.dataset.k === 'qty' || input.dataset.k === 'unitPrice') {
+              const cell = rowEl.querySelector('[data-row-total]');
+              if (cell) cell.textContent = fmtNum(parseNum(itemsState[index].qty) * parseNum(itemsState[index].unitPrice));
+              paintItemsTotals();
+            }
           });
         });
         itemsHost.querySelectorAll('[data-del-row]').forEach((btn) => btn.addEventListener('click', () => {
@@ -320,13 +334,7 @@ export function openInboundForm(ctx, values = {}, options = {}) {
           if (!itemsState.length) itemsState.push({ materialType: '', productType: '', itemName: '', currency: (itemsState[0] && itemsState[0].currency) || 'USD', qty: '', unitPrice: '', usagePct: '', wastePct: '' });
           paintItems();
         }));
-        const totalEl = itemsHost.querySelector('[data-items-total]');
-        if (totalEl) {
-          const totalQty = itemsState.reduce((sum, row) => sum + parseNum(row.qty), 0);
-          const totalVal = itemsState.reduce((sum, row) => sum + (parseNum(row.qty) * parseNum(row.unitPrice)), 0);
-          const cur = (itemsState[0] && String(itemsState[0].currency || '').trim()) || 'USD';
-          totalEl.textContent = `إجمالي الكمية: ${fmtNum(totalQty)} طن — إجمالي الشهادة: ${fmtNum(totalVal)} ${cur} — ${itemsState.length} بند`;
-        }
+        paintItemsTotals();
         const add = itemsHost.querySelector('[data-add-row]');
         if (add) add.addEventListener('click', () => {
           itemsState.push({ materialType: '', productType: '', itemName: '', currency: (itemsState[0] && itemsState[0].currency) || 'USD', qty: '', unitPrice: '', usagePct: '', wastePct: '' });
@@ -982,7 +990,7 @@ export default {
     });
 
     const q = root.querySelector('#inb-q');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); this.render(root, ctx); }, 220));
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); withFocusKept(() => this.render(root, ctx))(); }, 220));
     root.querySelector('#inb-year').addEventListener('change', (e) => { state.year = e.target.value; this.render(root, ctx); });
     root.querySelector('#inb-guarantee').addEventListener('change', (e) => { state.guarantee = e.target.value; this.render(root, ctx); });
   }

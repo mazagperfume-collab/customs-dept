@@ -6,7 +6,7 @@ import { OFFICE_ENTRY_TYPES, OFFICE_ENTRY_LABELS, SHIPMENT_STATUS } from '../sch
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast, openModal,
   exportXLSX, searchMatch, debounce, printHTML, letterhead, docFooter,
-  importModal, downloadTemplate, dmyToISO
+  importModal, downloadTemplate, dmyToISO, withFocusKept
 } from '../ui.js';
 
 const state = { q: '' };
@@ -596,6 +596,6 @@ export default {
       if (edit) openOfficeForm(ctx, (data.offices || []).find((o) => o.id === edit.dataset.edit));
     });
     const q = root.querySelector('#off-q');
-    if (q) q.addEventListener('input', debounce(() => { state.q = q.value.trim(); ctx.refresh(); }, 240));
+    if (q) q.addEventListener('input', debounce(() => { state.q = q.value.trim(); withFocusKept(() => ctx.refresh())(); }, 240));
   }
 };

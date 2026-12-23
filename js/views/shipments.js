@@ -10,7 +10,7 @@ import {
 } from '../schema.js';
 import {
   icon, esc, pill, dash, dataTable, bindRowClicks, formModal, confirmAction, toast,
-  exportXLSX, searchMatch, debounce, bindBulk, openDocsManager, docsBadges, openDoc
+  exportXLSX, searchMatch, debounce, bindBulk, openDocsManager, docsBadges, openDoc, withFocusKept
 } from '../ui.js';
 import { openInboundForm } from './inbounds.js';
 import { acidRegistryFields, nafezaRawFields } from '../nafeza.js';
@@ -259,7 +259,7 @@ export default {
       root.querySelector('.card')?.scrollIntoView({block: 'start'});
     }));
     const q = root.querySelector('#sh-q');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); state.page = 0; selectedShipments.clear(); this.render(root, ctx); }, 220));
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); state.page = 0; selectedShipments.clear(); withFocusKept(() => this.render(root, ctx))(); }, 220));
     root.querySelector('#sh-status').addEventListener('change', (e) => { state.status = e.target.value; state.page = 0; selectedShipments.clear(); this.render(root, ctx); });
     root.querySelector('#sh-type').addEventListener('change', (e) => { state.type = e.target.value; state.page = 0; selectedShipments.clear(); this.render(root, ctx); });
   }

@@ -7,7 +7,7 @@ import {
   certSupportTotal, collectedNetForCert, inboundStats, collectionBreakdown, costTotals
 } from '../calc.js';
 import { SUBSIDY_STATUS, SHIPMENT_STATUS, COLLECTION_METHODS, CUSTODY_STATUS } from '../schema.js';
-import { icon, esc, pill, dash, dataTable, exportXLSX, printHTML, searchMatch, debounce, letterhead, docFooter } from '../ui.js';
+import { icon, esc, pill, dash, dataTable, exportXLSX, printHTML, searchMatch, debounce, letterhead, docFooter, withFocusKept } from '../ui.js';
 
 const state = { scope: 'certs', year: '', status: '', q: '', yearSource: '' };
 
@@ -537,7 +537,7 @@ export default {
     });
 
     const q = root.querySelector('#q-text');
-    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); this.render(root, ctx); }, 220));
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); withFocusKept(() => this.render(root, ctx))(); }, 220));
     root.querySelector('#q-year').addEventListener('change', (e) => { state.year = e.target.value; this.render(root, ctx); });
     const st = root.querySelector('#q-status');
     if (st) st.addEventListener('change', (e) => { state.status = e.target.value; this.render(root, ctx); });

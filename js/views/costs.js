@@ -3,7 +3,7 @@
  */
 import { costTotals, fmtDate, fmtNum, fmtEGP, parseNum, todayISO } from '../calc.js';
 import { COST_FIELDS, CUSTODY_STATUS, CURRENCIES } from '../schema.js';
-import { icon, esc, pill, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch, bindBulk } from '../ui.js';
+import { icon, esc, pill, dataTable, formModal, confirmAction, toast, exportXLSX, searchMatch, bindBulk, debounce, withFocusKept } from '../ui.js';
 
 const state = { q: '', st: '' };
 
@@ -133,7 +133,7 @@ export default {
     });
 
     const q = root.querySelector('#cost-q');
-    q.addEventListener('input', () => { state.q = q.value.trim(); this.render(root, ctx); });
+    q.addEventListener('input', debounce(() => { state.q = q.value.trim(); withFocusKept(() => this.render(root, ctx))(); }, 200));
     root.querySelector('#cost-st').addEventListener('change', (e) => { state.st = e.target.value; this.render(root, ctx); });
   }
 };
