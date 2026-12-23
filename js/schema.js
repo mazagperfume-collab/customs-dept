@@ -6,7 +6,7 @@
 export const APP = {
   name: 'منظومة قسم التخليص الجمركي',
   subtitle: 'الشحنات • السماح المؤقت • دعم الصادرات',
-  version: '3.9.1',
+  version: '3.9.2',
   schemaVersion: 3,
   storageKey: 'mazag_customs_dept_v3',
   defaultOrg: '',
@@ -91,7 +91,7 @@ export function blankInbound() {
     invoiceValueForeign: 0, currency: 'USD', exchangeRate: 0, invoiceValueEGP: 0, fxReference: null,
     hsId: '', hsCode: '', dutyRate: 0, vatRate: 0, devRate: 0, atpRate: '', otherFees: 0, flatFees: 0, amanah: 0, amanahManual: false,
     exemptFees: 0, inspectFee: 0, m82Fee: 0, authFees: 0, additionalFees: 0,
-    docDeclaredValue: 0, docInvoiceValueForeign: 0, docFinalValue: 0, docDuty: 0, docVat: 0, docDump: 0, docAtp: 0, docExempt: 0, docOther: 0, docInspect: 0, docM82: 0, docAuth: 0, docItemsTotal: 0, docTotal: 0, docCash: 0, docAmanah: 0,
+    docDeclaredValue: 0, docInvoiceValueForeign: 0, docDischargeForeign: 0, docRate: 0, docFinalValue: 0, docDuty: 0, docVat: 0, docDump: 0, docAtp: 0, docExempt: 0, docOther: 0, docInspect: 0, docM82: 0, docAuth: 0, docItemsTotal: 0, docTotal: 0, docCash: 0, docAmanah: 0,
     docContractRef: '', docTariffDate: '', docPayDate: '', docVouchers: '', docPaymentMethodText: '',
     docItemQtyKg: 0, docItemWeightKg: 0, docItemOrigin: '', docItemAgreement: '', docItemUsage: '', docItemDesc: '',
     dumpRate: 0, dumpPerTon: 0,
