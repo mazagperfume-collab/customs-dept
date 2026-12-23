@@ -874,6 +874,8 @@ export default {
       for (let c = 0; c < FEE_COLUMNS.length; c += 1) if (feeStart + c !== rateCol) moneyCols.push(feeStart + c);
       const gStart = feeStart + FEE_COLUMNS.length;
       moneyCols.push(gStart + 5, gStart + 6, gStart + 8); // قيمة الضمان، المتبقى من الضمان، الفرق
+      // مبالغ البند كمان بصيغة #,##0.00 (سعر الوحدة وإجمالى قيمة الفاتورة)
+      moneyCols.push(itemStartCol + ITEM_COLUMNS.indexOf('سعر الوحدة بالعملة'), itemStartCol + ITEM_COLUMNS.indexOf('إجمالى قيمة الفاتورة بالعملة'));
       const note = [
         ['ملاحظة على تصدير شهادات الوارد'],
         ['كل سطر = بند من بنود الشهادة. الشهادة اللي فيها أكتر من بند بتطلع أكتر من سطر بنفس رقم الافراج.'],
