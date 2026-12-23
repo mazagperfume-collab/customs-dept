@@ -66,7 +66,7 @@ export const INBOUND_TEMPLATE = {
     'وصول المصنع': '05/03/2026', 'أسم المورد': 'مورد تجريبي', 'رقم الفاتوره': 'INV-TEST-000',
     'تاريخ الفاتورة': '20/02/2026', 'نوع الخامة': 'خامة تجريبية', 'نوع المنتج': 'منتج تجريبي', 'اسم الصنف': 'صنف تجريبي',
     'تاريخ تقديم الرقابة': '28/02/2026', 'رقم خطاب الرقابة': 'CTRL-TEST-1', 'نسبة الاستخدام (%)': 80, 'نسبة الهالك (%)': 0.3,
-    'الكمية بالطن': 25, 'سعر الوحدة': 1000, 'الجمرك': CUSTOMS_OFFICES[0],
+    'الكمية بالطن': 25, 'العملة': 'USD', 'سعر الوحدة بالعملة': 1000, 'إجمالى قيمة الفاتورة بالعملة': 25000, 'الجمرك': CUSTOMS_OFFICES[0],
     'نوع الضمان': 'خطاب ضمان بنكي', 'البنك': 'بنك تجريبي', 'تاريخ بدء الضمان': '25/02/2026',
     'تاريخ انتهاء الضمان': '01/03/2027', 'رقم الضمان': 'LG-TEST-000', 'قيمة الضمان': 1000
   }
@@ -757,7 +757,7 @@ export default {
       importModal({
         title: 'استيراد شهادات وارد من Excel',
         template: INBOUND_TEMPLATE,
-        help: 'الصف الأول يجب أن يحتوي العناوين: رقم الافراج، السنة، تاريخ الافراج، المورد، الخامة، نوع المنتج، الكمية بالطن، الجمرك، نوع الضمان، البنك، تاريخ بدء الضمان، تاريخ انتهاء الضمان، رقم الضمان، قيمة الضمان.',
+        help: 'الصف الأول لازم يكون فيه العناوين: رقم الافراج، السنة، تاريخ الافراج، المورد، نوع الخامة، نوع المنتج، اسم الصنف، العملة، الكمية بالطن، سعر الوحدة بالعملة، نسبة الاستخدام، نسبة الهالك، الجمرك، نوع الضمان، البنك، تاريخ بدء الضمان، تاريخ انتهاء الضمان، رقم الضمان، قيمة الضمان. كل سطر = بند، والسطور اللي بنفس رقم الافراج تتجمع في شهادة واحدة. الملفات القديمة (سطر واحد لكل شهادة) بتتقرأ عادي.',
         mapRow: (o) => {
           const certNo = pick(o, ['رقم الافراج', 'رقم الإفراج', 'رقم الشهادة', 'certNo']);
           if (!certNo) return null;
@@ -772,11 +772,13 @@ export default {
             supplierName: pick(o, ['المورد', 'أسم المورد', 'اسم المورد', 'supplierName']),
             invoiceNo: pick(o, ['رقم الفاتوره', 'رقم الفاتورة', 'invoiceNo']),
             invoiceDate: pick(o, ['تاريخ الفاتورة', 'invoiceDate']),
-            materialName: pick(o, ['الخامة', 'نوع الخامة', 'materialName']),
+            materialType: pick(o, ['نوع الخامة', 'الخامة', 'materialType', 'materialName']),
+            materialName: pick(o, ['نوع الخامة', 'الخامة', 'materialName']),
             productType: pick(o, ['نوع المنتج', 'productType']),
             itemName: pick(o, ['اسم الصنف', 'الصنف', 'itemName']),
             qty: parseNum(pick(o, ['الكمية بالطن', 'الكمية', 'qty'])),
-            unitPrice: parseNum(pick(o, ['سعر الوحدة', 'unitPrice'])),
+            unitPrice: parseNum(pick(o, ['سعر الوحدة بالعملة', 'سعر الوحدة', 'unitPrice'])),
+            currency: pick(o, ['العملة', 'currency']),
             customsOffice: pick(o, ['الجمرك', 'customsOffice']),
             guaranteeType: guarantee(pick(o, ['نوع الضمان', 'guaranteeType'])),
             bankName: pick(o, ['البنك', 'bankName']),
@@ -798,8 +800,10 @@ export default {
             if (!groups.has(key)) groups.set(key, { cert: row, items: [] });
             const group = groups.get(key);
             group.items.push({
+              materialType: String(row.materialType || '').trim(),
               itemName: String(row.itemName || '').trim(),
               productType: String(row.productType || '').trim(),
+              currency: String(row.currency || '').trim() || 'USD',
               hsCode: String(row.hsCode || '').trim(),
               qty: parseNum(row.qty),
               unitPrice: parseNum(row.unitPrice),
@@ -811,7 +815,8 @@ export default {
             ...cert,
             items,
             itemName: items[0] ? items[0].itemName : cert.itemName,
-            materialName: items[0] ? items[0].itemName : cert.materialName,
+            currency: (items[0] && items[0].currency) || cert.currency || 'USD',
+            materialName: items[0] ? (items[0].materialType || items[0].itemName) : cert.materialName,
             productType: items[0] ? items[0].productType : cert.productType,
             hsCode: items[0] ? items[0].hsCode : cert.hsCode,
             qty: items.reduce((sum, item) => sum + parseNum(item.qty), 0),
@@ -826,7 +831,7 @@ export default {
       });
     }
     if (action === 'export') {
-      const CERT_COLUMNS = ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'الجمرك', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة', 'إجمالي كمية الشهادة (طن)'];
+      const CERT_COLUMNS = ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الجمرك', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة', 'إجمالي كمية الشهادة (طن)'];
       const ITEM_COLUMNS = ['نوع الخامة', 'نوع المنتج', 'اسم الصنف', 'العملة', 'الكمية بالطن', 'سعر الوحدة بالعملة', 'إجمالى قيمة الفاتورة بالعملة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)'];
       const rows = [[...CERT_COLUMNS, ...ITEM_COLUMNS, ...FEE_COLUMNS, ...GUARANTEE_COLUMNS]];
       const headerLen = rows[0].length;
@@ -835,7 +840,7 @@ export default {
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
-        const certCells = [i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, fmtDate(i.controlSubDate), i.controlLetterNo || '', parseNum(i.qty)];
+        const certCells = [i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, fmtDate(i.controlSubDate), i.controlLetterNo || '', parseNum(i.qty)];
         const certItems = (Array.isArray(i.items) && i.items.length)
           ? i.items
           : [{ itemName: i.itemName, productType: i.productType, hsCode: i.hsCode, qty: parseNum(i.qty), unitPrice: parseNum(i.unitPrice), usagePct: parseNum(i.usagePct), wastePct: parseNum(i.wastePct) }];
@@ -863,7 +868,7 @@ export default {
           }
         }
       });
-      const feeStart = 15 + 7;
+      const feeStart = CERT_COLUMNS.length + ITEM_COLUMNS.length;
       const moneyCols = [];
       const rateCol = feeStart + FEE_COLUMNS.indexOf('سعر التحويل');
       for (let c = 0; c < FEE_COLUMNS.length; c += 1) if (feeStart + c !== rateCol) moneyCols.push(feeStart + c);
