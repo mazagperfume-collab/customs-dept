@@ -58,8 +58,8 @@ export function feeRow(inb, f) {
 export const INBOUND_TEMPLATE = {
   filename: 'قالب_بيانات_الوارد.xlsx',
   columns: ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'وصول المصنع', 'أسم المورد', 'رقم الفاتوره',
-    'تاريخ الفاتورة', 'نوع الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'سعر الوحدة', 'الجمرك',
-    'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)',
+    'تاريخ الفاتورة', 'الجمرك', 'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة',
+    'اسم الصنف', 'نوع المنتج', 'البند الجمركي', 'الكمية بالطن', 'سعر الوحدة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)',
     ...FEE_COLUMNS, ...GUARANTEE_COLUMNS],
   sample: {
     'م': 1, 'رقم الافراج': '00000 / 2026', 'السنة': 2026, 'نوع الافراج': 'سماح مؤقت', 'تاريخ الافراج': '01/03/2026',
@@ -754,23 +754,65 @@ export default {
           };
         },
         onImport: async (records) => {
-          await ctx.store.insertMany('inbounds', records);
-          toast(`تم استيراد ${records.length} شهادة وارد`, 'ok');
+          // كل سطر في الملف = بند؛ السطور اللي بنفس رقم الافراج والسنة تتجمع في شهادة واحدة.
+          const groups = new Map();
+          records.forEach((row) => {
+            const key = `${String(row.certNo || '').trim()}||${String(row.year || '').trim()}`;
+            if (!groups.has(key)) groups.set(key, { cert: row, items: [] });
+            const group = groups.get(key);
+            group.items.push({
+              itemName: String(row.itemName || '').trim(),
+              productType: String(row.productType || '').trim(),
+              hsCode: String(row.hsCode || '').trim(),
+              qty: parseNum(row.qty),
+              unitPrice: parseNum(row.unitPrice),
+              usagePct: parseNum(row.usagePct),
+              wastePct: parseNum(row.wastePct)
+            });
+          });
+          const certificates = [...groups.values()].map(({ cert, items }) => ({
+            ...cert,
+            items,
+            itemName: items[0] ? items[0].itemName : cert.itemName,
+            materialName: items[0] ? items[0].itemName : cert.materialName,
+            productType: items[0] ? items[0].productType : cert.productType,
+            hsCode: items[0] ? items[0].hsCode : cert.hsCode,
+            qty: items.reduce((sum, item) => sum + parseNum(item.qty), 0),
+            unitPrice: items[0] ? items[0].unitPrice : cert.unitPrice,
+            usagePct: items[0] ? items[0].usagePct : cert.usagePct,
+            wastePct: items[0] ? items[0].wastePct : cert.wastePct
+          }));
+          await ctx.store.insertMany('inbounds', certificates);
+          toast(`تم استيراد ${certificates.length} شهادة وارد (${records.length} بند)`, 'ok');
           ctx.refresh();
         }
       });
     }
     if (action === 'export') {
-      const rows = [['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'نوع المنتج', 'اسم الصنف', 'الكمية بالطن', 'الجمرك', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', ...FEE_COLUMNS, ...GUARANTEE_COLUMNS]];
+      const CERT_COLUMNS = ['م', 'رقم الافراج', 'السنة', 'نوع الافراج', 'تاريخ الافراج', 'المورد', 'الخامة', 'الجمرك', 'مكتب التخليص', 'استلام المكتب للمستندات', 'استلام المستندات من البنك', 'شرط التسليم', 'طريقة الدفع', 'تاريخ تقديم الرقابة', 'رقم خطاب الرقابة'];
+      const ITEM_COLUMNS = ['اسم الصنف', 'نوع المنتج', 'البند الجمركي', 'الكمية بالطن', 'سعر الوحدة', 'نسبة الاستخدام (%)', 'نسبة الهالك (%)'];
+      const rows = [[...CERT_COLUMNS, ...ITEM_COLUMNS, ...FEE_COLUMNS, ...GUARANTEE_COLUMNS]];
       (ctx.data.inbounds || []).forEach((i) => {
         const s = inboundStats(ctx.data, i.id);
         const f = invoiceFees(i);
-        rows.push([i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.productType, i.itemName, parseNum(i.qty), i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, fmtDate(i.controlSubDate), i.controlLetterNo || '', parseNum(i.usagePct), parseNum(i.wastePct), ...feeRow(i, f), ...guaranteeRow(i, s, f)]);
+        const certCells = [i.serialNo, i.certNo, i.year, i.releaseType, fmtDate(i.releaseDate), i.supplierName, i.materialName, i.customsOffice, i.brokerOffice, fmtDate(i.brokerDocsDate), fmtDate(i.bankDocsDate), i.incoterm, i.paymentMethod, fmtDate(i.controlSubDate), i.controlLetterNo || ''];
+        const certItems = (Array.isArray(i.items) && i.items.length)
+          ? i.items
+          : [{ itemName: i.itemName, productType: i.productType, hsCode: i.hsCode, qty: parseNum(i.qty), unitPrice: parseNum(i.unitPrice), usagePct: parseNum(i.usagePct), wastePct: parseNum(i.wastePct) }];
+        certItems.forEach((row) => {
+          rows.push([
+            ...certCells,
+            row.itemName || '', row.productType || '', row.hsCode || '',
+            parseNum(row.qty), parseNum(row.unitPrice), parseNum(row.usagePct), parseNum(row.wastePct),
+            ...feeRow(i, f), ...guaranteeRow(i, s, f)
+          ]);
+        });
       });
+      const feeStart = 15 + 7;
       const moneyCols = [];
-      const rateCol = 16 + FEE_COLUMNS.indexOf('سعر التحويل');
-      for (let c = 0; c < FEE_COLUMNS.length; c += 1) if (16 + c !== rateCol) moneyCols.push(16 + c);
-      const gStart = 16 + FEE_COLUMNS.length;
+      const rateCol = feeStart + FEE_COLUMNS.indexOf('سعر التحويل');
+      for (let c = 0; c < FEE_COLUMNS.length; c += 1) if (feeStart + c !== rateCol) moneyCols.push(feeStart + c);
+      const gStart = feeStart + FEE_COLUMNS.length;
       moneyCols.push(gStart + 5, gStart + 6, gStart + 8); // قيمة الضمان، المتبقى من الضمان، الفرق
       exportXLSX('شهادات_الوارد.xlsx', [{ name: 'شهادات الوارد', rows, moneyCols, colFormats: { [rateCol]: '#,##0.0000' } }]);
     }
