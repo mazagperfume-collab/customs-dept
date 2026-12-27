@@ -1,7 +1,8 @@
 /** ملصقات الشهادات: الرابط لا يحتوي على رقم الشهادة أو اسم الجهة أو أي بيانات من السجل. */
 import { esc, icon, openModal, printHTML, toast } from './ui.js';
 
-const APP_URL = new URL('../', import.meta.url);
+// المسار الحالي — بيشتغل من الموقع ومن ملف واحد مفتوح مباشرة (file://).
+const APP_URL = new URL('.', window.location.href.split('#')[0].split('?')[0]);
 const CERTS = new Map([
   ['subsidy', { coll: 'subsidyCerts', name: 'شهادة جمركية', party: 'clientName', year: 'certYear', date: 'certDate' }],
   ['inbounds', { coll: 'inbounds', name: 'شهادة وارد', party: 'supplierName', year: 'year', date: 'releaseDate' }],

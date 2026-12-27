@@ -16,6 +16,55 @@ const STORE = 'files';
 let dbPromise = null;
 let remoteFetcher = null;
 
+/* ------------------------------------------------------------------ */
+/* بديل للمتصفحات اللي بتمنع IndexedDB (زي فتح الملف مباشرة من file://) */
+/* المستندات بتتحفظ في localStorage بحد صغير، مع رسالة واضحة للمستخدم.  */
+/* ------------------------------------------------------------------ */
+const LS_KEY = 'customs_dept_docs_v1';
+const LS_MAX_TOTAL = 4 * 1024 * 1024;
+
+function lsAll() {
+  try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch (err) { return {}; }
+}
+
+function lsPut(obj) {
+  localStorage.setItem(LS_KEY, JSON.stringify(obj));
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة الملف'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function dataUrlToBlob(dataUrl) {
+  const [meta, b64] = String(dataUrl).split(',');
+  const mime = (meta.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
+  const bin = atob(b64 || '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+async function lsSaveDoc({ id, name, mime, blob }) {
+  const all = lsAll();
+  const used = Object.values(all).reduce((sum, rec) => sum + (rec.size || 0), 0);
+  if (used + blob.size > LS_MAX_TOTAL) {
+    throw new Error('مساحة المستندات في نسخة الملف الواحد صغيرة (4 ميجا). شيل مستندات قديمة أو استخدم نسخة الموقع.');
+  }
+  all[id] = { name, mime, size: blob.size, savedAt: new Date().toISOString(), dataUrl: await blobToDataUrl(blob) };
+  try {
+    lsPut(all);
+  } catch (err) {
+    throw new Error('مساحة المتصفح اتملّت. شيل مستندات قديمة أو استخدم نسخة الموقع.');
+  }
+  return { id, name, mime, size: blob.size, addedAt: new Date().toISOString() };
+}
+
+
 function openDb() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
@@ -50,7 +99,11 @@ export function newDocId() {
 /** يحفظ ملف مستند ويرجّع ميتاداتا جاهزة لسجل الشهادة. */
 export async function saveDocFile({ id, name, mime, blob }) {
   const docId = id || newDocId();
-  await tx('readwrite', (store) => ({ __request: store.put({ id: docId, name, mime, blob, savedAt: new Date().toISOString() }) }));
+  try {
+    await tx('readwrite', (store) => ({ __request: store.put({ id: docId, name, mime, blob, savedAt: new Date().toISOString() }) }));
+  } catch (err) {
+    return lsSaveDoc({ id: docId, name, mime, blob });
+  }
   return { id: docId, name, mime, size: blob.size, addedAt: new Date().toISOString() };
 }
 
@@ -59,13 +112,19 @@ export async function getDocRecord(id) {
   try {
     return await tx('readonly', (store) => ({ __request: store.get(id) }));
   } catch (err) {
-    return null;
+    const rec = lsAll()[id];
+    if (!rec || !rec.dataUrl) return null;
+    return { id, name: rec.name, mime: rec.mime, blob: dataUrlToBlob(rec.dataUrl) };
   }
 }
 
 export async function deleteDocFile(id) {
   if (!id) return;
   try { await tx('readwrite', (store) => ({ __request: store.delete(id) })); } catch (err) { /* تم */ }
+  try {
+    const all = lsAll();
+    if (all[id]) { delete all[id]; lsPut(all); }
+  } catch (err) { /* تم */ }
 }
 
 /** مجموع أحجام المستندات المحفوظة على الجهاز. */
@@ -86,7 +145,9 @@ export async function docsTotalBytes() {
       request.onerror = () => resolve(total);
     });
   } catch (err) {
-    return 0;
+    try {
+      return Object.values(lsAll()).reduce((sum, rec) => sum + (rec.size || 0), 0);
+    } catch (e) { return 0; }
   }
 }
 
